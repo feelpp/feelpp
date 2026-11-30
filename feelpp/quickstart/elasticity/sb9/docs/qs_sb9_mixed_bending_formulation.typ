@@ -807,28 +807,28 @@ The additional SB9 stabilization uses
 $
 d_N = lambda + 2 mu
 $
-and the entries of $J_(0,K)^(-1)$:
+and the entries of $hat(J)_(0,K) = J_(0,K)^(-T)$:
 $
-d_(s,1,K) = d_(s,2,K) = frac( s_b d_N, 3 ) ( J_(0,K)^(-1)(3,3) )^2,
+d_(s,1,K) = d_(s,2,K) = frac( s_b d_N, 3 ) ( hat(J)_(0,K)(3,3) )^2,
 $
 $
-d_(s,3,x,K) = frac( s_b d_N, 3 ) ( J_(0,K)^(-1)(1,1) )^2,
+d_(s,3,x,K) = frac( s_b d_N, 3 ) ( hat(J)_(0,K)(1,1) )^2,
 $
 $
 d_(s,3,y,K) = frac( s_b d_N, 3 ) (
-    ( J_(0,K)^(-1)(2,1) )^2 + ( J_(0,K)^(-1)(2,2) )^2
+    ( hat(J)_(0,K)(2,1) )^2 + ( hat(J)_(0,K)(2,2) )^2
 ),
 $
 $
-d_(s,4,x,K) = frac( s_b d_N 10^(-4), 9 ) ( J_(0,K)^(-1)(1,1) )^2,
+d_(s,4,x,K) = frac( s_b d_N 10^(-4), 9 ) ( hat(J)_(0,K)(1,1) )^2,
 $
 $
 d_(s,4,y,K) = frac( s_b d_N 10^(-4), 9 ) (
-    ( J_(0,K)^(-1)(2,1) )^2 + ( J_(0,K)^(-1)(2,2) )^2
+    ( hat(J)_(0,K)(2,1) )^2 + ( hat(J)_(0,K)(2,2) )^2
 ),
 $
 $
-d_(s,4,z,K) = frac( s_b d_N, 9 ) ( J_(0,K)^(-1)(3,3) )^2,
+d_(s,4,z,K) = frac( s_b d_N, 9 ) ( hat(J)_(0,K)(3,3) )^2,
 $
 where $s_b > 0$ is the SB9 stabilization scale.
 

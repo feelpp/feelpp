@@ -498,7 +498,6 @@ main( int argc, char** argv )
         auto a = blockform2( *Xh, strategy, algebraBackend );
         auto zt = zeta();
         auto C = isotropic_stiffness<3>( lambda, mu );
-        auto invJ0 = inv( shellJacobian0() );
         auto shellShearWeight = cst( shellShearFactor ) * ( cst( 1.0 ) - zt * zt );
         auto membraneTrial = sb9MembraneBending( u, zt );
         auto membraneTest = sb9MembraneBending( v, zt );
@@ -535,10 +534,11 @@ main( int argc, char** argv )
         // the bending-like Ds4(1:2) terms.
         auto shearStabWeight = cst( shellShearStab * mu * 5.0 / 18.0 );
         double const dNormal = lambda + 2.0 * mu;
-        auto invJ011 = component<0, 0>( invJ0 );
-        auto invJ021 = component<1, 0>( invJ0 );
-        auto invJ022 = component<1, 1>( invJ0 );
-        auto invJ033 = component<2, 2>( invJ0 );
+        // SB9 stabilization uses the physical derivative map J0^{-T}.
+        auto invJ011 = shellInvJ0_00();
+        auto invJ021 = shellInvJ0_10();
+        auto invJ022 = shellInvJ0_11();
+        auto invJ033 = shellInvJ0_22();
         auto ds1 = cst( shellBsStab * dNormal / 3.0 ) * invJ033 * invJ033;
         auto ds2 = ds1;
         auto ds3x = cst( shellBsStab * dNormal / 3.0 ) * invJ011 * invJ011;

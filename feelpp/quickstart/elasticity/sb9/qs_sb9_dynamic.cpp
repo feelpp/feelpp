@@ -317,11 +317,11 @@ main( int argc, char** argv )
 
         auto sb9Stabilization = [&]( auto const& trialField, auto const& testField )
         {
-            auto invJ0 = inv( shellJacobian0() );
-            auto j11 = component<0, 0>( invJ0 );
-            auto j21 = component<1, 0>( invJ0 );
-            auto j22 = component<1, 1>( invJ0 );
-            auto j33 = component<2, 2>( invJ0 );
+            // SB9 stabilization uses the physical derivative map J0^{-T}.
+            auto j11 = shellInvJ0_00();
+            auto j21 = shellInvJ0_10();
+            auto j22 = shellInvJ0_11();
+            auto j33 = shellInvJ0_22();
 
             auto normalStiffness = cst( ( lambda + 2.0 * mu ) );
             auto dz = normalStiffness * j33 * j33;                 
