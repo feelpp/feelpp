@@ -6,7 +6,7 @@ feelpp_toolboxes_add_library( solidbase SRCS
 
 # geo order 1
 foreach( _DIM 2 3)
-  foreach(_DISP_ORDER 1 2 Dynamic)
+  foreach(_DISP_ORDER 1 Dynamic)
     foreach( _CONVEX_TYPE Simplex Hypercube )
       message(STATUS "[feelpp] SOLID ${_DIM}D P${_ORDER}G1 ${_CONVEX_TYPE}")
       genLibSolidMechanics(

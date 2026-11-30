@@ -844,10 +844,22 @@ SolidMechanics<ConvexType,BasisDisplacementType>::exportResults( double time, Mo
     this->log("SolidMechanics","exportResults", "start");
     this->timerTool("PostProcessing").start();
 
-    if ( this->orderGeometry() <= 2 )
-    {
+    //if ( this->orderGeometry() <= 2 )
+    if ( M_exporter )
         this->executePostProcessExports( M_exporter, time, mfields, symbolsExpr, exportsExpr );
+
+#if 0
+    // Use HO exporter not compile, because mfields is define on other mesh type than the one used for HO exporter (range issues)
+    // Also 'symbolsExpr' is not usable with HO exporter because link to fields on other mesh type (range issues)
+    // And 'exportsExpr' has similar issues.
+    // TODO: a solution will be to build a new 'mfields', 'symbolsExpr' and 'exportsExpr' for HO exporter,
+    //  and apply interpolate on fly (callback) many work to do...
+    if constexpr ( is_simplex_v<convex_type> )
+    {
+        if ( M_exporter_ho )
+            this->executePostProcessExports( M_exporter_ho, time, mfields, symbolsExpr/*, exportsExpr*/ ); // TODO exportsExpr not used for HO exporter
     }
+#endif
 
     this->executePostProcessMeasures( time, mfields, symbolsExpr );
     // TODO

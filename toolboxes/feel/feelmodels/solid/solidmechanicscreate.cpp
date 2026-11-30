@@ -79,7 +79,8 @@ SOLIDMECHANICS_CLASS_TEMPLATE_TYPE::loadParameterFromOptionsVm()
     M_useFSISemiImplicitScheme = false;
     M_couplingFSIcondition = "dirichlet-neumann";
 
-    M_isHOVisu = this->orderGeometry() > 2;
+    // WARNING: for now, we don't use HO exporter because of range issues with mfields, symbolsExpr and exportsExpr
+    M_isHOVisu = false;//this->orderGeometry() > 2;
     if ( Environment::vm().count(prefixvm(this->prefix(),"hovisu").c_str()) )
         M_isHOVisu = boption(_name="hovisu",_prefix=this->prefix());
 
@@ -276,7 +277,7 @@ SOLIDMECHANICS_CLASS_TEMPLATE_TYPE::createExporters()
     std::string geoExportType="static";//change_coords_only, change, static
     if (!M_isHOVisu)
     {
-        if ( this->orderGeometry() <= 2 /*&& doExport*/ )
+        // if ( this->orderGeometry() <= 2 /*&& doExport*/ )
         {
             M_exporter = exporter( _mesh=this->mesh(),
                                    //_name=prefixvm(this->prefix(), prefixvm(this->subPrefix(),"Export")),

@@ -1,4 +1,9 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- vim:fenc=utf-8:ft=cpp:et:sw=4:ts=4:sts=4
+/*
+ * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+ *
+ * SPDX-FileCopyrightText: 2018-2026 University of Strasbourg
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
  */
 
 
@@ -14,148 +19,7 @@ namespace FeelModels
 {
 
 //---------------------------------------------------------------------------------------------------//
-#if 0
-SOLIDMECHANICS_CLASS_TEMPLATE_DECLARATIONS
-std::shared_ptr<std::ostringstream>
-SOLIDMECHANICS_CLASS_TEMPLATE_TYPE::getInfo() const
-{
 
-    std::shared_ptr<std::ostringstream> _ostr( new std::ostringstream() );
-#if 0
-    this->log("SolidMechanics","getInfo", "start" );
-    std::string StateTemporal = (this->isStationary())? "Stationary" : "Transient";
-    size_type nElt,nDof;
-    if (this->hasSolidEquationStandard()) {/*nElt=M_mesh->numGlobalElements();*/ nDof=M_XhDisplacement->nDof();}
-#if 0
-    else {nElt=M_mesh_1dReduced->numGlobalElements(); nDof=M_Xh_1dReduced->nDof();}
-#endif
-    std::string ResartMode;
-    if (this->doRestart()) ResartMode = "Yes";
-    else ResartMode = "No";
-
-    std::string hovisuMode,myexporterType;
-    int myexporterFreq=1;
-    std::string doExport_str;
-    if ( this->hasSolidEquationStandard() )
-    {
-        if ( M_isHOVisu && M_exporter_ho )
-        {
-            std::string hovisuSpaceUsed = soption(_name="hovisu.space-used",_prefix=this->prefix());
-            if ( hovisuSpaceUsed == "displacement" || hovisuSpaceUsed == "pressure" )
-                hovisuMode = "ON (with OperatorLagrangeP1 on "+hovisuSpaceUsed+")";
-            else if ( hovisuSpaceUsed == "p1" )
-                hovisuMode = "ON (with createP1mesh)";
-#if 1 //defined(FEELPP_HAS_VTK)
-            myexporterType = M_exporter_ho->type();
-            myexporterFreq = M_exporter_ho->freq();
-#endif
-        }
-        else if ( M_exporter )
-        {
-            hovisuMode = "OFF";
-            myexporterType = M_exporter->type();
-            myexporterFreq = M_exporter->freq();
-        }
-        for ( std::string const& fieldName : this->postProcessExportsFields() )
-            doExport_str=(doExport_str.empty())? fieldName : doExport_str + " - " + fieldName;
-    }
-    else
-    {
-#if 0
-        if ( M_exporter_1dReduced )
-        {
-            hovisuMode = "OFF";
-            myexporterType = M_exporter_1dReduced->type();
-            myexporterFreq = M_exporter_1dReduced->freq();
-        }
-#endif
-    }
-
-    *_ostr << "\n||==============================================||"
-           << "\n||----------Info : SolidMechanics---------------||"
-           << "\n||==============================================||"
-           << "\n   Prefix : " << this->prefix()
-           << "\n   Root Repository : " << this->rootRepository()
-           << "\n   Physical Model"
-        //<< "\n     -- model : " << M_modelName
-        //           << "\n     -- material law : " << this->mechanicalProperties()->materialLaw()
-           << "\n     -- has displacement-pressure formulation : " << std::boolalpha << this->hasDisplacementPressureFormulation()
-           << "\n     -- time mode : " << StateTemporal;
-    *_ostr << this->materialsProperties()->getInfoMaterialParameters()->str();
-    if ( this->hasSolidEquationStandard() )
-    {
-        *_ostr << "\n   Boundary conditions"
-               << M_bcDirichletMarkerManagement.getInfoDirichletBC()
-               << M_bcNeumannMarkerManagement.getInfoNeumannBC()
-               << M_bcNeumannEulerianFrameMarkerManagement.getInfoNeumannEulerianFrameBC()
-               << M_bcRobinMarkerManagement.getInfoRobinBC()
-               << M_bcFSIMarkerManagement.getInfoFluidStructureInterfaceBC();
-#if 0
-        *_ostr << "\n   Space Discretization";
-        if ( this->hasGeoFile() )
-            *_ostr << "\n     -- geo file name   : " << this->geoFile();
-        *_ostr << "\n     -- mesh file name   : " << this->meshFile()
-               << "\n     -- nb elt in mesh : " << nElt
-               << "\n     -- nb dof (displacement) : " << nDof
-               << "\n     -- polynomial order : " << nOrder;
-        if ( this->hasDisplacementPressureFormulation() )
-            *_ostr << "\n     -- nb dof (pressure) : " << M_XhPressure->nDof();
-#endif
-    }
-    if ( !this->isStationary() )
-    {
-        *_ostr << "\n   Time Discretization"
-               << "\n     -- initial time : " << this->timeStepBase()->timeInitial()
-               << "\n     -- final time   : " << this->timeStepBase()->timeFinal()
-               << "\n     -- time step    : " << this->timeStepBase()->timeStep()
-               << "\n     -- type : " << M_timeStepping;
-        if ( M_timeStepping == "Newmark" )
-        {
-            if (this->hasSolidEquationStandard())
-                *_ostr << " ( gamma="<< this->timeStepNewmark()->gamma() <<", beta="<< this->timeStepNewmark()->beta() << " )";
-#if 0
-            else// if (this->is1dReducedModel())
-                *_ostr << " ( gamma="<< this->timeStepNewmark1dReduced()->gamma() <<", beta="<< this->timeStepNewmark1dReduced()->beta() << " )";
-#endif
-        }
-        else if ( M_timeStepping == "BDF" )
-        {
-            if (this->hasSolidEquationStandard())
-                *_ostr << " ( order=" << M_timeStepBdfDisplacement->timeOrder() << " )";
-        }
-        else if ( M_timeStepping == "Theta" )
-        {
-            *_ostr << " ( theta=" << M_timeStepThetaValue << " )";
-        }
-        *_ostr << "\n     -- restart mode : " << ResartMode
-               << "\n     -- save on disk : " << std::boolalpha << this->timeStepBase()->saveInFile();
-        if ( this->timeStepBase()->saveFreq() )
-            *_ostr << "\n     -- freq save : " << this->timeStepBase()->saveFreq()
-                   << "\n     -- file format save : " << this->timeStepBase()->fileFormat();
-    }
-    if ( !myexporterType.empty() )
-        *_ostr << "\n   Exporter"
-               << "\n     -- type            : " << myexporterType
-               << "\n     -- high order visu : " << hovisuMode
-               << "\n     -- freq save       : " << myexporterFreq
-               << "\n     -- fields exported : " << doExport_str;
-    *_ostr << "\n   Processors"
-           << "\n     -- number of proc environment : " << Environment::worldComm().globalSize()
-           << "\n     -- environment rank : " << Environment::worldComm().rank()
-           << "\n     -- global rank : " << this->worldComm().globalRank()
-           << "\n     -- local rank : " << this->worldComm().localRank()
-           << "\n   Numerical Solver"
-           << "\n     -- solver : " << M_solverName;
-    if ( this->algebraicFactory() )
-        *_ostr << this->algebraicFactory()->getInfo()->str();
-    *_ostr << "\n||==============================================||"
-           << "\n";
-
-    this->log("SolidMechanics","getInfo", "finish" );
-#endif
-    return _ostr;
-}
-#endif
 SOLIDMECHANICS_CLASS_TEMPLATE_DECLARATIONS
 void
 SOLIDMECHANICS_CLASS_TEMPLATE_TYPE::updateInformationObject( nl::json & p ) const
@@ -1514,7 +1378,7 @@ SOLIDMECHANICS_CLASS_TEMPLATE_TYPE::updateMassMatrixLumped()
     graph->close();
     M_massMatrixLumped = this->backend()->newMatrix( 0,0,0,0,graph );
     //M_massMatrixLumped = this->backend()->newMatrix(_test=Vh,_trial=Vh);
-    if ( Vh->fe()->nOrder==1)
+    if ( Vh->fe()->order()==1)
     {
         M_vecDiagMassMatrixLumped = this->backend()->newVector(Vh);
         auto unityVec = this->backend()->newVector(Vh);
