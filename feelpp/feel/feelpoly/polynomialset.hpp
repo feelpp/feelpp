@@ -1190,6 +1190,9 @@ public:
                 }
             }
 
+            // Reset the third derivative cache on every update, since the points have changed.
+            M_third_derivative_eigen_current.fill( false );
+
             // Dispatch once, then pack all field ranks with the same component-row rule.
             auto packSelected = [&]( auto selection )
             {
@@ -1278,9 +1281,11 @@ public:
       /** Existing Hessian tensors, including both matrix-component axes. */
       hessian_type M_hessian;
 
+      mutable std::array<derivative_matrix_type, nDim * nDim * nDim> M_third_derivative_eigen;
+      mutable std::array<bool, nDim * nDim * nDim> M_third_derivative_eigen_current{};
+
       /** Sole native owners and reusable modal recurrence state. */
       ::Feel::detail::PrecomputeTabulationState<reference_element_type> M_reference;
->>>>>>> origin/epic/2383-dynamicstatic-orders-high-order-geometry-fe-refactor-across-convexes-c20-concepts-kokkos-cpugpu
     }; /** class PreCompute **/
 
     typedef PreCompute precompute_type;
