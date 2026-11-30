@@ -1,9 +1,20 @@
-TurekHron-csm1-simplex --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg
-TurekHron-csm1-hypercube --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.convex=Hypercube --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/csm_quad.geo"}
-TurekHron-csm2 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm2.cfg
-NAFEMS-LE1-dform-simplex --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement
-NAFEMS-LE1-dform-hypercube --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.convex=Hypercube --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le1_quad.geo"} --solid.checker=0
-NAFEMS-LE1-dpform-simplex --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement-pressure
-NAFEMS-LE1-dpform-hypercube --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement-pressure --case.convex=Hypercube --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le1_quad.geo"} --solid.checker=0
-NAFEMS-LE10-simplex --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE10/le10.cfg
-NAFEMS-LE10-hypercube --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE10/le10.cfg  --case.convex=Hypercube --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le10_hexa.geo"}
+TurekHron-csm1-P1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.discretization=P1G1 --directory=toolboxes/testsuite/solid/TurekHron/csm1/P1G1 --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/hsize","value":"0.002"}
+TurekHron-csm1-P2G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.discretization=P2G1 --directory=toolboxes/testsuite/solid/TurekHron/csm1/P2G1
+TurekHron-csm1-P3G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.discretization=P3G1 --directory=toolboxes/testsuite/solid/TurekHron/csm1/P3G1
+TurekHron-csm1-P4G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.discretization=P4G1 --directory=toolboxes/testsuite/solid/TurekHron/csm1/P4G1
+TurekHron-csm1-Q1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm1.cfg --case.discretization=Q1G1 --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/csm_quad.geo"}
+TurekHron-csm2-P1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm2.cfg --case.discretization=P1G1 --directory=toolboxes/testsuite/solid/TurekHron/csm2/P1G1 --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/hsize","value":"0.002"}
+TurekHron-csm2-P2G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm2.cfg --case.discretization=P2G1 --directory=toolboxes/testsuite/solid/TurekHron/csm2/P2G1
+TurekHron-csm2-P3G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm2.cfg --case.discretization=P3G1 --directory=toolboxes/testsuite/solid/TurekHron/csm2/P3G1
+TurekHron-csm2-P4G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/TurekHron/csm2.cfg --case.discretization=P4G1 --directory=toolboxes/testsuite/solid/TurekHron/csm2/P4G1
+
+NAFEMS-LE1-dform-P1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.discretization=P1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dform/P1G1 --solid.json.patch={"op":"replace","path":"/PostProcess/solid/Checkers/Measures/Points_pointD_expr_sigma_yy/tolerance","value":"5e-2"}
+NAFEMS-LE1-dform-P2G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.discretization=P2G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dform/P2G1
+NAFEMS-LE1-dform-P2G2 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.discretization=P2G2 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dform/P2G2
+NAFEMS-LE1-dform-P3G3 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.discretization=P3G3 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dform/P3G3
+NAFEMS-LE1-dform-Q1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement --case.discretization=Q1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dform/Q1G1 --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le1_quad.geo"} --solid.checker=0
+NAFEMS-LE1-dpform-P1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement-pressure --case.discretization=P1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dpform/P1G1
+NAFEMS-LE1-dpform-Q1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE1/le1.cfg --solid.formulation=displacement-pressure --case.discretization=Q1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE1/dpform/Q1G1 --case.convex=Hypercube --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le1_quad.geo"} --solid.checker=0
+
+NAFEMS-LE10-P1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE10/le10.cfg --solid.formulation=displacement --case.discretization=P1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE10/dform/P1G1
+NAFEMS-LE10-Q1G1 --config-file ${CMAKE_CURRENT_SOURCE_DIR}/cases/NAFEMS-LE10/le10.cfg --solid.formulation=displacement --case.discretization=Q1G1 --directory=toolboxes/testsuite/solid/NAFEMS-LE10/dform/Q1G1 --solid.json.patch={"op":"replace","path":"/Meshes/solid/Import/filename","value":"$cfgdir/le10_hexa.geo"}

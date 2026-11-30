@@ -7,14 +7,14 @@
  */
 
 #include <feel/feelmodels/solid/solidmechanics.hpp>
-#include <feel/feelmodels/modelcore/scalardiscretization.hpp>
+#include <feel/feelmodels/solid/solidmechanicsdiscretization.hpp>
 
 namespace Feel
 {
 
 template <typename ConvexType, typename FeDisplacementType>
 int
-runApplicationSolid( Feel::FeelModels::ScalarDiscretization const& spec )
+runApplicationSolid( Feel::FeelModels::SolidMechanicsDiscretization const& spec )
 {
     typedef FeelModels::SolidMechanics< ConvexType,FeDisplacementType > model_type;
     auto SM = model_type::New(_prefix="solid",
@@ -178,7 +178,7 @@ main( int argc, char** argv )
     std::string convex = soption(_name="case.convex");
     std::string mode = "simulation";
 
-    auto spec = FeelModels::parseScalarDiscretization( discretization );
+    auto spec = FeelModels::parseSolidMechanicsDiscretization( discretization );
     if ( !spec || ( dimension != 2 && dimension != 3 ) ||
          ( mode != "simulation" /*&& mode != "h-convergence"*/ ) )
     {
@@ -187,18 +187,21 @@ main( int argc, char** argv )
         return EXIT_FAILURE;
     }
 
+    convex = spec->convexType;
+    convex = boost::to_lower_copy(convex);
+
 
     int status = 0;
     bool hasFindInstantiation = false;
     auto _runApplicationSolid = [&hasFindInstantiation,&spec]<int Dim,int GeoOrder,typename FeType>( std::string const& convex )
     {
         int status = 0;
-        if ( convex == "Simplex" )
+        if ( convex == "simplex" )
         {
             status = runApplicationSolid<Simplex<Dim,GeoOrder>,FeType>( *spec );
             hasFindInstantiation = true;
         }
-        else if ( convex == "Hypercube" )
+        else if ( convex == "hypercube" )
         {
             status = runApplicationSolid<Hypercube<Dim,GeoOrder>,FeType>( *spec );
             hasFindInstantiation = true;
@@ -217,7 +220,6 @@ main( int argc, char** argv )
                             {
                                 constexpr int _dim = std::decay_t<decltype(hana::at_c<0>(d))>::value;
                                 std::string const& _discretization = hana::at_c<0>( hana::at_c<1>(d) );
-                                //constexpr int _dorder = std::decay_t<decltype(hana::at_c<1>( hana::at_c<1>(d) ))>::value;
 
                                 auto type_wrapper = hana::at_c<1>(hana::at_c<1>(d));
                                 using _spaceType = typename decltype(+type_wrapper)::type;
