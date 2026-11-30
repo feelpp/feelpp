@@ -925,6 +925,7 @@
          "binaryDir": "${sourceDir}/build/toolbox-dynamic",
          "cacheVariables": {
             "CMAKE_INSTALL_PREFIX": "${sourceDir}/install/toolbox-dynamic",
+            "FEELPP_MPI_TEST_LAUNCHER": "mpiexec",
             "FEELPP_ENABLE_ASCIIDOCTOR": "OFF",
             "FEELPP_ENABLE_BENCHMARKS": "OFF",
             "FEELPP_ENABLE_DOCUMENTATION": "OFF",
@@ -934,7 +935,7 @@
             "FEELPP_ENABLE_PYTHON_WRAPPING": "OFF",
             "FEELPP_ENABLE_QUICKSTART": "OFF",
             "FEELPP_ENABLE_RESEARCH": "OFF",
-            "FEELPP_ENABLE_TESTS": "OFF",
+            "FEELPP_ENABLE_TESTS": "ON",
             "FEELPP_ENABLE_TOOLBOXES": "ON",
             "FEELPP_TOOLBOXES_ENABLE": "OFF",
             "FEELPP_TOOLBOXES_ENABLE_ADVECTION": "OFF",
@@ -949,7 +950,7 @@
             "FEELPP_TOOLBOXES_ENABLE_MESHALE": "OFF",
             "FEELPP_TOOLBOXES_ENABLE_MULTIFLUID": "OFF",
             "FEELPP_TOOLBOXES_ENABLE_PYTHON": "OFF",
-            "FEELPP_TOOLBOXES_ENABLE_SOLIDMECHANICS": "OFF",
+            "FEELPP_TOOLBOXES_ENABLE_SOLIDMECHANICS": "ON",
             "FEELPP_TOOLBOXES_ENABLE_THERMOELECTRIC": "ON"
          },
          "description": "Build Feel++ and the dynamic heat, electric and thermoelectric C++ toolboxes",
