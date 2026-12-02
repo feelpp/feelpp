@@ -655,8 +655,6 @@ public:
     //static inline const uint16_type nComponents2 = fe_disp_type::nComponents2;
     static const bool is_terminal = true;
 
-    static inline const uint16_type orderdisplacement = functionspace_disp_type::basis_type::nOrder;
-    static inline const uint16_type orderpressure = functionspace_pressure_type::basis_type::nOrder;
     static inline const uint16_type nDim = functionspace_disp_type::nDim;
     //------------------------------------------------------------------------------//
 
@@ -694,7 +692,12 @@ public:
     {}
 
     //! polynomial order
-    uint16_type polynomialOrder() const { return (orderdisplacement-1)*(nDim-1)+orderpressure; }
+    uint16_type polynomialOrder() const
+        {
+            uint16_type orderdisplacement = M_disp.functionSpace()->order();
+            uint16_type orderpressure = M_pressure.functionSpace()->order();
+            return (orderdisplacement-1)*(nDim-1)+orderpressure;
+        }
 
     //! expression is polynomial?
     bool isPolynomial() const { return true; }
@@ -1153,7 +1156,6 @@ public:
     //static inline const uint16_type nComponents2 = fe_disp_type::nComponents2;
     static const bool is_terminal = true;
 
-    static inline const uint16_type orderdisplacement = functionspace_disp_type::basis_type::nOrder;
     static inline const uint16_type nDim = functionspace_disp_type::nDim;
     //------------------------------------------------------------------------------//
 
@@ -1185,7 +1187,11 @@ public:
     {}
 
         //! polynomial order
-    uint16_type polynomialOrder() const { return (orderdisplacement-1)*nDim; }
+    uint16_type polynomialOrder() const
+        {
+            uint16_type orderdisplacement = M_disp.functionSpace()->order();
+            return (orderdisplacement-1)*nDim;
+        }
 
     //! expression is polynomial?
     bool isPolynomial() const { return true; }

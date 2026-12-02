@@ -1,31 +1,11 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- vim:fenc=utf-8:ft=cpp:et:sw=4:ts=4:sts=4
-
-  This file is part of the Feel library
-
-  Author(s): Vincent Chabannes
-       Date: 2014-08-19
-
-  Copyright (C) 2014 Universite Joseph Fourier (Grenoble I)
-
-  This library is free software; you can redistribute it and/or
-  modify it under the terms of the GNU Lesser General Public
-  License as published by the Free Software Foundation; either
-  version 3.0 of the License, or (at your option) any later version.
-
-  This library is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-  Lesser General Public License for more details.
-
-  You should have received a copy of the GNU Lesser General Public
-  License along with this library; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
-*/
-/**
-   \file solidmecfirstpiolakirchhoff.hpp
-   \author Vincent Chabannes
-   \date 2014-08-19
+/*
+ * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+ *
+ * SPDX-FileCopyrightText: 2018-2026 University of Strasbourg
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
  */
+
 #ifndef __FEELPP_MODELS_VF_SOLIDMEC_FIRSTPIOLAKIRCHHOFF_H
 #define __FEELPP_MODELS_VF_SOLIDMEC_FIRSTPIOLAKIRCHHOFF_H 1
 
@@ -48,10 +28,10 @@ class SolidMecFirstPiolaKirchhoffStVenantKirchhoff;
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
 struct SolidMecFirstPiolaKirchhoffBase
 {
-    using this_type = SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>;
+    using this_type = SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>;
     using model_physic_solid_type = ModelPhysicSolidType;
     using material_properties_type = MaterialPropertiesType;
     using symbols_expr_type = SymbolsExprType;
@@ -157,7 +137,7 @@ struct SolidMecFirstPiolaKirchhoffBase
             using new_type = SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,
                                                              ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
                                                              ModelPhysicSolidType,MaterialPropertiesType, new_se_type,
-                                                             ExprApplied, QuadOrder>;
+                                                             ExprApplied>;
             return new_type::New( M_exprEvaluateDisplacementOperators,M_exprEvaluatePressureOperators,
                                   M_physicSolidData, M_matProperties,
                                   newse, M_timeSteppingScaling );
@@ -336,14 +316,17 @@ public :
             }
             else if constexpr ( this_type::is_applied_as_jacobian_displacement )
             {
-                uint16_type orderGradDisp = super_type::expr_evaluate_displacement_opertors_type::polynomialOrderGrad();
+                uint16_type orderGradDisp = this->exprEvaluateDisplacementOperatorsPtr()->exprGrad().polynomialOrder();
                 if constexpr ( useDispPresForm )
                     return M_exprLameSecondParameter.polynomialOrder() + orderGradDisp;
                 else
                     return std::max( M_exprLameFirstParameter->polynomialOrder(),M_exprLameSecondParameter.polynomialOrder() ) + orderGradDisp;
             }
             else if constexpr ( this_type::is_applied_as_jacobian_pressure )
-                return super_type::expr_evaluate_pressure_opertors_type::polynomialOrderId();
+            {
+                uint16_type orderIdPressure = this->M_exprEvaluatePressureOperators->exprId().polynomialOrder();
+                return orderIdPressure;
+            }
 
             return 0;
         }
@@ -668,7 +651,10 @@ public :
                     return std::max( M_exprLameFirstParameter->polynomialOrder(),M_exprLameSecondParameter.polynomialOrder() ) + 3*orderGradDisp;
             }
             else if constexpr ( this_type::is_applied_as_jacobian_pressure )
-                return super_type::expr_evaluate_pressure_opertors_type::polynomialOrderId() + orderGradDisp;
+            {
+                uint16_type orderIdPressure = this->M_exprEvaluatePressureOperators->exprId().polynomialOrder();
+                return orderIdPressure + orderGradDisp;
+            }
 
             return 0;
         }
@@ -1036,10 +1022,10 @@ private :
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
-std::shared_ptr<SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
+std::shared_ptr<SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>>
 SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::New( std::shared_ptr<expr_evaluate_displacement_opertors_type> exprEvaluateDisplacementOperators,
+                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::New( std::shared_ptr<expr_evaluate_displacement_opertors_type> exprEvaluateDisplacementOperators,
                                                                                                                          std::shared_ptr<expr_evaluate_pressure_opertors_type> exprEvaluatePressureOperators,
                                                                                                                          std::shared_ptr<model_physic_solid_type> const& physicSolidData, material_properties_type const& matProperties,
                                                                                                                          symbols_expr_type const& se, double timeSteppingScaling )
@@ -1074,13 +1060,13 @@ SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElement
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
 template<typename Geo_t, typename Basis_i_t, typename Basis_j_t,typename... TheArgsType>
 std::shared_ptr<typename SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,
                                                          ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                                         ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::template tensor<Geo_t,Basis_i_t,Basis_j_t> >
+                                                         ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::template tensor<Geo_t,Basis_i_t,Basis_j_t> >
 SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::evaluator( const TheArgsType&... theInitArgs ) const
+                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::evaluator( const TheArgsType&... theInitArgs ) const
 {
     std::shared_ptr<tensor<Geo_t,Basis_i_t,Basis_j_t>> ret;
     hana::for_each( tuple_specialization_type_object, [this,&ret,&theInitArgs...]( auto e ) {
@@ -1098,13 +1084,13 @@ SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElement
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
 template<typename Geo_t, typename Basis_i_t, typename Basis_j_t,typename TheExprExpandedType,typename TupleTensorSymbolsExprType,typename... TheArgsType>
 std::shared_ptr<typename SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,
                                                          ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                                         ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::template tensor<Geo_t,Basis_i_t,Basis_j_t> >
+                                                         ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::template tensor<Geo_t,Basis_i_t,Basis_j_t> >
 SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::evaluator( std::true_type/**/, TheExprExpandedType const& exprExpanded, TupleTensorSymbolsExprType & ttse,
+                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::evaluator( std::true_type/**/, TheExprExpandedType const& exprExpanded, TupleTensorSymbolsExprType & ttse,
                                                                                                                                const TheArgsType&... theInitArgs ) const
 {
     std::shared_ptr<tensor<Geo_t,Basis_i_t,Basis_j_t>> ret;
@@ -1123,10 +1109,10 @@ SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElement
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
 template <typename TheSymbolExprType>
 bool
-SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::hasSymbolDependency( std::string const& symb, TheSymbolExprType const& se ) const
+SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::hasSymbolDependency( std::string const& symb, TheSymbolExprType const& se ) const
 {
     return false; // TODO
 }
@@ -1137,13 +1123,13 @@ SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElement
 template<typename ExprEvaluateFieldOperatorsDispType,typename FiniteElementDisplacementType,
          typename ExprEvaluateFieldOperatorsPressureType,typename FiniteElementPressureType,
          typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType,
-         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied, int QuadOrder>
+         ExprApplyTypeSolidMecFirstPiolaKirchhoff ExprApplied>
 template<typename Geo_t, typename Basis_i_t, typename Basis_j_t>
 template<typename TheExprExpandedType,typename TupleTensorSymbolsExprType, typename... TheArgsType>
 void
 SolidMecFirstPiolaKirchhoffBase<ExprEvaluateFieldOperatorsDispType,FiniteElementDisplacementType,
                                 ExprEvaluateFieldOperatorsPressureType,FiniteElementPressureType,
-                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied,QuadOrder>::tensor<Geo_t,Basis_i_t,Basis_j_t>::update( std::true_type /**/, TheExprExpandedType const& exprExpanded, TupleTensorSymbolsExprType & ttse,
+                                ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplied>::tensor<Geo_t,Basis_i_t,Basis_j_t>::update( std::true_type /**/, TheExprExpandedType const& exprExpanded, TupleTensorSymbolsExprType & ttse,
                                                                                                                                                                Geo_t const& geom, const TheArgsType&... theUpdateArgs )
 {
     bool isUp = false;
@@ -4314,7 +4300,7 @@ private :
 /**
  * \brief FirstPiolaKirchhoffTensor
  */
-template<int QuadOrder=-1,typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType,typename SymbolsExprType>
+template<typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType,typename SymbolsExprType>
 inline
 auto
 solidMecFirstPiolaKirchhoffTensor( ElementDisplacementType const& u, std::shared_ptr<ElementPressureType> const& p,
@@ -4333,13 +4319,13 @@ solidMecFirstPiolaKirchhoffTensor( ElementDisplacementType const& u, std::shared
     using fe_pressure_type = std::nullptr_t;//typename unwrap_ptr_t<ElementPressureType>::functionspace_type::reference_element_type;
     typedef SolidMecFirstPiolaKirchhoffBase<expr_evaluate_displacement_opertors_type, fe_disp_type,
                                             expr_evaluate_pressure_opertors_type, fe_pressure_type,
-                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::EVAL, QuadOrder > smstresstensor_base_t;
+                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::EVAL > smstresstensor_base_t;
 
     using smstresstensor_t = SolidMecStressTensorImpl<smstresstensor_base_t>;
     return Expr< smstresstensor_t >( smstresstensor_t( smstresstensor_base_t::New( exprEvaluateDispOperators,exprEvaluatePressureOperators,physicSolidData,matProperties,se,timeSteppingScaling ) ) );
 }
 
-template<int QuadOrder=-1,typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType >
+template<typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType >
 inline
 auto
 solidMecFirstPiolaKirchhoffTensorJacobianTrialDisplacement( ElementDisplacementType const& u, std::shared_ptr<ElementPressureType> const& p,
@@ -4358,13 +4344,13 @@ solidMecFirstPiolaKirchhoffTensorJacobianTrialDisplacement( ElementDisplacementT
 
     typedef SolidMecFirstPiolaKirchhoffBase<expr_evaluate_displacement_opertors_type, fe_disp_type,
                                             expr_evaluate_pressure_opertors_type, fe_pressure_type,
-                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::JACOBIAN_TRIAL_DISP, QuadOrder > smstresstensor_base_t;
+                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::JACOBIAN_TRIAL_DISP > smstresstensor_base_t;
 
     using smstresstensor_t = SolidMecStressTensorImpl<smstresstensor_base_t>;
     return Expr< smstresstensor_t >( smstresstensor_t( smstresstensor_base_t::New(exprEvaluateDispOperators,exprEvaluatePressureOperators,physicSolidData,matProperties,se) ) );
 }
 
-template<int QuadOrder=-1,typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType >
+template<typename ElementDisplacementType, typename ElementPressureType, typename ModelPhysicSolidType, typename MaterialPropertiesType, typename SymbolsExprType >
 inline
 auto
 solidMecFirstPiolaKirchhoffTensorJacobianTrialPressure( ElementDisplacementType const& u, std::shared_ptr<ElementPressureType> const& p, std::shared_ptr<ModelPhysicSolidType> const& physicSolidData, MaterialPropertiesType const& matProperties, SymbolsExprType const& se )
@@ -4381,7 +4367,7 @@ solidMecFirstPiolaKirchhoffTensorJacobianTrialPressure( ElementDisplacementType 
 
     typedef SolidMecFirstPiolaKirchhoffBase<expr_evaluate_displacement_opertors_type, fe_disp_type,
                                             expr_evaluate_pressure_opertors_type, fe_pressure_type,
-                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::JACOBIAN_TRIAL_PRES, QuadOrder > smstresstensor_base_t;
+                                            ModelPhysicSolidType,MaterialPropertiesType,SymbolsExprType,ExprApplyTypeSolidMecFirstPiolaKirchhoff::JACOBIAN_TRIAL_PRES > smstresstensor_base_t;
 
     using smstresstensor_t = SolidMecStressTensorImpl<smstresstensor_base_t>;
     return Expr< smstresstensor_t >( smstresstensor_t( smstresstensor_base_t::New(exprEvaluateDispOperators,exprEvaluatePressureOperators,physicSolidData,matProperties,se) ) );

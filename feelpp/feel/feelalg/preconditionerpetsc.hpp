@@ -660,8 +660,11 @@ private :
     std::string M_gamgType;
     int M_nLevels;
     int M_procEqLim, M_coarseEqLim;
-    double M_threshold;
-    bool M_setSymGraph, M_reuseInterpolation;
+    std::optional<std::string> M_threshold;
+    std::optional<double> M_thresholdScale;
+    std::optional<bool> M_repartition, M_setSymGraph;
+    std::optional<int> M_aggressiveCoarsening;
+    bool M_reuseInterpolation;
     int M_nSmooths;
     bool M_coarseGridUseConfigDefaultPetsc, M_gamgLevelsUseConfigDefaultPetsc;
 

@@ -36,7 +36,7 @@ public:
     typedef value_type evaluate_type;
     static const bool is_terminal = true;
 
-    static inline const uint16_type orderdisplacement = functionspace_disp_type::basis_type::nOrder;
+    //static inline const uint16_type orderdisplacement = functionspace_disp_type::basis_type::nOrder;
     static inline const uint16_type nDim = functionspace_disp_type::nDim;
 
     template<typename Func>
@@ -62,7 +62,11 @@ public:
     {}
 
     //! polynomial order
-    uint16_type polynomialOrder() const { return (orderdisplacement-1)*(nDim-1); }
+    uint16_type polynomialOrder() const
+        {
+            uint16_type orderdisplacement = M_disp.functionSpace()->order();
+            return (orderdisplacement-1)*(nDim-1);
+        }
 
     //! expression is polynomial?
     bool isPolynomial() const { return true; }
