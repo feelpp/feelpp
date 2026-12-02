@@ -2,7 +2,7 @@
  * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
  * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
  *
- * SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+ * SPDX-FileCopyrightText: 2013-2026 University of Strasbourg
  *
  * SPDX-License-Identifier: LGPL-3.0-or-later
  */
@@ -92,8 +92,6 @@ namespace pt =  boost::property_tree;
          - marker
          - points ids
 
- * @author Christophe Prud'homme
- * @author Vincent Chabannes
  * @see
  */
 template<typename MeshType>
@@ -186,10 +184,19 @@ public:
     void write ( mesh_partitionset_ptrtype&& mesh, double scale = 1);
     //! Read method
     /*!
-     * Call this method to read from the HDF5 file the mesh part associated
-     * with the rank of the current MPI process
-     * \param mesh pointer to a mesh . If the RegionMesh has been initialized and contains any
-     *        state, it will be destroyed before reading
+     * Read a native JSON/HDF5 partition archive on the mesh communicator.
+     * A runtime-order mesh restores its geometry order and representation from
+     * the archive before reading its entities.
+     *
+     * @param mesh Empty mesh receiving the archive data.
+     * @param ctxMeshUpdate Mesh updates to perform after reading.
+     * @param scale Scale to apply to the point coordinates.
+     * @code{.cpp}
+     * using Surface = Mesh<Simplex<2, Dynamic, 3>>;
+     * auto surface = std::make_shared<Surface>( RuntimeOrder{1}, "", Environment::worldCommPtr() );
+     * PartitionIO<Surface> archive( "surface_p4.json" );
+     * archive.read( surface );
+     * @endcode
      */
     void read (mesh_ptrtype mesh, size_type ctxMeshUpdate = MESH_UPDATE_EDGES|MESH_UPDATE_FACES, double scale = 1 );
 
@@ -222,6 +229,29 @@ private:
      * @throw std::runtime_error if the metadata file cannot be read or is invalid.
      */
     FEELPP_NO_EXPORT void readMetaData( mesh_ptrtype mesh );
+
+    using metadata_reader_type = Feel::detail::PartitionMetadataReader<flag_type>;
+
+    /**
+     * @brief Restore the archive geometry and partition layout after parsing the JSON header.
+     *
+     * Apply the archived order and representation to the target mesh before
+     * reading points or connectivity. If the geometry descriptor is absent,
+     * retain the target mesh's current geometry.
+     *
+     * Resolve the companion HDF5 filename against the JSON directory if the
+     * header supplies it. A missing partition count defaults to the size of
+     * the mesh's global communicator.
+     *
+     * @param mesh Empty target mesh receiving the geometry and partition count.
+     * @param metadata Parsed native archive metadata.
+     * @throws std::runtime_error If the archived cell kind or representation is incompatible.
+     * @throws std::logic_error If geometry restoration is requested on a nonempty mesh.
+     * @throws std::invalid_argument If the archived order differs from the static mesh order.
+     * @see read
+     */
+    FEELPP_NO_EXPORT void applyMetadataHeader( mesh_ptrtype const& mesh,
+                                              metadata_reader_type const& metadata );
 
     // Methods for writing
     FEELPP_NO_EXPORT void writeStats();
@@ -473,56 +503,51 @@ void PartitionIO<MeshType>::read (mesh_ptrtype meshParts, size_type ctxMeshUpdat
     toc("PartitionIO mesh update for use",Environment::logVerbosityLevel()>0);
     toc( "PartitionIO read total", Environment::logVerbosityLevel() > 0 );
 }
+
+template<typename MeshType>
+void PartitionIO<MeshType>::applyMetadataHeader( mesh_ptrtype const& meshParts,
+                                                metadata_reader_type const& metadata )
+{
+    // Install the archived geometry descriptor before loading points and elements.
+    if ( metadata.M_geometry )
+    {
+        auto const& geometryMetadata = *metadata.M_geometry;
+        auto const archivedOrder = geometryMetadata.at( "order" ).template get<uint16_type>();
+        auto const archivedCellKind = geometryMetadata.at( "cell_kind" ).template get<std::uint8_t>();
+        auto const archivedRepresentation = geometryMetadata.at( "representation" ).template get<std::uint8_t>();
+
+        // Check the cell kind and representation before changing the mesh descriptor.
+        if ( archivedCellKind != static_cast<std::uint8_t>( mesh_type::geometry_descriptor_type::cellKind ) )
+            throw std::runtime_error( "Partition archive geometry cell kind does not match the mesh type" );
+        auto const representation = static_cast<geometry::GeometryRepresentationKind>( archivedRepresentation );
+        if ( !geometry::isValidGeometryRepresentation( representation ) )
+            throw std::runtime_error( "Partition archive contains an unsupported geometry representation" );
+        meshParts->restoreGeometryDescriptor( RuntimeOrder{ archivedOrder }, representation );
+    }
+
+    // Resolve the companion HDF5 path and apply the archived partition count.
+    if ( metadata.M_h5Filename )
+        M_h5_filename = ( fs::path( M_filename ).parent_path() / *metadata.M_h5Filename ).string();
+    meshParts->setNumberOfPartitions( metadata.M_partitions.value_or( meshParts->worldComm().globalSize() ) );
+}
+
 template<typename MeshType>
 void PartitionIO<MeshType>::readMetaData( mesh_ptrtype meshParts )
 {
+    // Stream global physical names into the mesh while parsing the archive header.
     std::ifstream input( M_filename );
     if ( !input )
         throw std::runtime_error( "cannot open mesh partition metadata: " + M_filename );
-    Feel::detail::PartitionMetadataReader<flag_type> metadata(
+    metadata_reader_type metadata(
         [&meshParts]( std::string const& name, int id, int dimension )
         {
             meshParts->addMarkerName( std::make_pair( name, std::vector<size_type>{ size_type( id ), size_type( dimension ) } ) );
         } );
     metadata.read( input );
-    if ( metadata.M_geometry.has_value() )
-    {
-        auto const& geometryMetadata =
-            *metadata.M_geometry;
-        auto const archivedOrder =
-            geometryMetadata.at( "order" )
-                .template get<uint16_type>();
-        auto const archivedCellKind =
-            geometryMetadata.at( "cell_kind" )
-                .template get<std::uint8_t>();
-        auto const archivedRepresentation =
-            geometryMetadata.at( "representation" )
-                .template get<std::uint8_t>();
 
-        if ( archivedCellKind !=
-             static_cast<std::uint8_t>(
-                 mesh_type::geometry_descriptor_type::cellKind ) )
-            throw std::runtime_error(
-                "Partition archive geometry cell kind does not match the mesh type" );
-        auto const restoredRepresentation =
-            static_cast<geometry::GeometryRepresentationKind>(
-                archivedRepresentation );
-        if ( !geometry::isValidGeometryRepresentation(
-                 restoredRepresentation ) )
-            throw std::runtime_error(
-                "Partition archive contains an unsupported geometry representation" );
+    this->applyMetadataHeader( meshParts, metadata );
 
-        meshParts->restoreGeometryDescriptor(
-            RuntimeOrder{ archivedOrder }, restoredRepresentation );
-    }
-
-    if ( metadata.M_h5Filename )
-    {
-        fs::path filename( M_filename );
-        M_h5_filename = ( ( filename.is_relative() ? fs::current_path() : filename.parent_path() ) / fs::path( *metadata.M_h5Filename ) ).string();
-    }
-    meshParts->setNumberOfPartitions( metadata.M_partitions.value_or( meshParts->worldComm().globalSize() ) );
-
+    // Map fragment codimensions to the entity types of the target mesh.
     std::map<int, ElementsType> entityByCodimension;
     if constexpr ( mesh_type::nDim >= 1 )
         entityByCodimension[0] = ElementsType::MESH_ELEMENTS;

@@ -1,38 +1,22 @@
-//! -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t  -*-
-//!
-//! This file is part of the Feel++ library
-//!
-//! Author(s): Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-//! Date: 07 Jan 2017
-//!
-//! Copyright (C) 2017 Feel++ Consortium
-//!
-//! This library is free software; you can redistribute it and/or
-//! modify it under the terms of the GNU Lesser General Public
-//! License as published by the Free Software Foundation; either
-//! version 2.1 of the License, or (at your option) any later version.
-//!
-//! This library is distributed in the hope that it will be useful,
-//! but WITHOUT ANY WARRANTY; without even the implied warranty of
-//! MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-//! Lesser General Public License for more details.
-//!
-//! You should have received a copy of the GNU Lesser General Public
-//! License along with this library; if not, write to the Free Software
-//! Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
-//!
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileCopyrightText: 2017-2026 Feel++ Consortium
+// SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <mesh_partitioner_impl.hpp>
 
-namespace Feel {
+namespace Feel
+{
 
-template void partition<Simplex<1>>( nl::json const& );
-template void partition<Simplex<2>>( nl::json const& );
-template void partition<Simplex<2,1,3>>( nl::json const& );
-template void partition<Simplex<2,2>>( nl::json const& );
-template void partition<Simplex<2,2,3>>( nl::json const& );
-template void partition<Simplex<3>>( nl::json const& );
-template void partition<Simplex<3,2>>( nl::json const& );
+// Curves in one, two, or three coordinate dimensions.
+template void partition<Simplex<1, Dynamic, 1>>( nl::json const& );
+template void partition<Simplex<1, Dynamic, 2>>( nl::json const& );
+template void partition<Simplex<1, Dynamic, 3>>( nl::json const& );
 
+// Planar meshes and surfaces embedded in 3D.
+template void partition<Simplex<2, Dynamic, 2>>( nl::json const& );
+template void partition<Simplex<2, Dynamic, 3>>( nl::json const& );
 
-}
+// Volume meshes in 3D.
+template void partition<Simplex<3, Dynamic, 3>>( nl::json const& );
+
+} // namespace Feel

@@ -1,3 +1,7 @@
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileCopyrightText: 2017-2026 Feel++ Consortium
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 :feelpp: Feel++
 = feelpp_mesh_partitioner(1)
 Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabannes <https://github.com/vincentchabannes[@vincentchabannes]>
@@ -12,7 +16,7 @@ Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabanne
 
 == SYNOPSIS
 
-{manmanual} [--json file.json] --part num [num2...] --ifile file [--dim d] [--shape s] [--order num] [--splitting array] [--ofile file] [--odir dir]
+{manmanual} [--json file.json] --part num [num2...] --ifile file [--dim d] [--realdim d] [--shape s] [--order num] [--splitting array] [--ofile file] [--odir dir]
 
 == DESCRIPTION
 
@@ -20,6 +24,13 @@ Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabanne
 save it in a {feelpp} specific `json+hdf5` file format.
 
 The generated mesh can then be loaded very efficiently in parallel.
+The master prepares a sequential mesh for any requested partition count and
+communicates the result to the other launcher ranks.
+
+Geometric order is selected at runtime for simplex and hypercube meshes.
+Supported (topological, coordinate) dimensions are (1,1), (1,2), (1,3), (2,2),
+(2,3) and (3,3). A native JSON/HDF5 archive supplies its geometry order and
+representation, including higher-order points and curved geometry.
 
 === Options
 
@@ -30,8 +41,9 @@ The generated mesh can then be loaded very efficiently in parallel.
 | Name | Description | Default value
 
 | dim | dimension of the mesh | 3
+| realdim | coordinate dimension, including embedded surfaces | dim
 | shape| shape of the mesh elements | Simplex
-| order | mesh geometric order | 1
+| order | runtime mesh geometric order for import/generation | 1
 | splitting | partitioning each subdomain specified with the markers |
 | part | number of desired partitions |
 | ifile | name or path to the mesh |
@@ -94,6 +106,16 @@ NOTE: The mesh filenames contain the partition information.
 
 NOTE: If you want a different prefix than `torus`, like `torus-coarse`, you can use the `--ofile torus-coarse` option and you will have a set of files named `torus-coarse_p*.*` in the `torus_partitioning` directory.
 
+=== Partitioning a higher-order surface
+
+Prepare two archive sizes for a G3 surface embedded in three dimensions.
+
+[source,shell]
+----
+feelpp_mesh_partitioner --ifile surface.msh --dim 2 --realdim 3 --order 3 \
+  --part 2 4 --odir prepared
+----
+
 === Export partitioning for visualization 
 
 Mesh partitioning visualization can be usefull feature for checking the generated partitioned mesh and its potential properties.
@@ -130,7 +152,7 @@ An exemple of JSON file is shown below.
 }
 ----
 <1> input mesh filename : geo, msh, json+hdf5, ... all format supported by Feel++
-<2> output directory of partitioned mesh file. Relative path represents path in application directory (i.e. customisable by `directory` option )
+<2> output directory of the partitioned mesh files. Relative JSON paths are resolved from the configuration file's directory. Relative command-line paths are resolved from the initial working directory.
 <3> enable the visualization exporter
 <4> number of partition to generated (integer or array of integer)
 <5> splitting definitions from mesh marker names
