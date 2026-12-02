@@ -1,21 +1,12 @@
 /*
- This file is part of the Feel library
- Copyright (C) 2001,2002,2003,2004 EPFL, INRIA and Politechnico di Milano
-
- This library is free software; you can redistribute it and/or
- modify it under the terms of the GNU Lesser General Public
- License as published by the Free Software Foundation; either
- version 3.0 of the License, or (at your option) any later version.
-
- This library is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- Lesser General Public License for more details.
-
- You should have received a copy of the GNU Lesser General Public
- License along with this library; if not, write to the Free Software
- Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
-*/
+ * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+ * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+ *
+ * SPDX-FileCopyrightText: 2001-2004 EPFL, INRIA and Politechnico di Milano
+ * SPDX-FileCopyrightText: 2011-2026 University of Strasbourg
+ *
+ * SPDX-License-Identifier: LGPL-3.0-or-later
+ */
 /**
  * \file geo0D.hpp
  */
@@ -23,6 +14,7 @@
 #define _GEO0D_HH_
 
 #include <boost/operators.hpp>
+#include <memory>
 
 #include <feel/feelalg/glas.hpp>
 #include <feel/feelcore/feel.hpp>
@@ -125,7 +117,7 @@ class Geo0D
     template <typename TheNodeType>
         Geo0D( index_type id, TheNodeType/*node_type*/ const& __x, bool boundary = false, bool is_vertex = false,  typename std::enable_if<!is_ptr_or_shared_ptr<TheNodeType>::value>::type* = nullptr )
         :
-        Geo0D( id, new node_type( __x), boundary, is_vertex, false )
+        Geo0D( id, std::make_unique<node_type>( __x ), boundary, is_vertex )
     {}
 
     /**
@@ -175,7 +167,7 @@ class Geo0D
     template <typename AE>
     Geo0D( ublas::vector_expression<AE> const& __expr )
         :
-        Geo0D( invalid_v<index_type>, new node_type(  __expr ) )
+        Geo0D( invalid_v<index_type>, std::make_unique<node_type>( __expr ), false, false )
     {}
 
     /**
@@ -185,7 +177,7 @@ class Geo0D
         :
         super( G ),
         M_isView( G.M_isView ),
-        M_node( M_isView? G.M_node : new node_type( G.node() ) ),
+        M_node( M_isView || !G.M_node ? G.M_node : new node_type( G.node() ) ),
         M_master_id( G.M_master_id ),
         M_master_vertex( G.M_master_vertex ),
         M_is_vertex( G.M_is_vertex ),
@@ -221,9 +213,22 @@ class Geo0D
     {
         if ( this != &G )
         {
+            std::unique_ptr<node_type> owned;
+            node_type* incoming = G.M_node;
+            bool incomingIsView = G.M_isView;
+            if ( !incomingIsView && incoming )
+            {
+                owned = std::make_unique<node_type>( G.node() );
+                incoming = owned.get();
+            }
+            // Assigning an alias of our own storage must not discard its owner.
+            if ( !M_isView && incoming == M_node )
+                incomingIsView = false;
             super::operator=( G );
-            M_isView = G.M_isView;
-            M_node = M_isView? G.M_node : new node_type( G.node() );
+            if ( !M_isView && M_node != incoming )
+                delete M_node;
+            M_node = owned ? owned.release() : incoming;
+            M_isView = incomingIsView;
             M_master_id = G.M_master_id;
             M_master_vertex = G.M_master_vertex;
             M_is_vertex = G.M_is_vertex;
@@ -236,9 +241,11 @@ class Geo0D
     {
         if ( this != &G )
         {
+            bool const keepOwnership = !M_isView && M_node == G.M_node;
             super::operator=( std::move( G ) );
-            M_isView = std::move( G.M_isView );
-            delete M_node;
+            if ( !M_isView && M_node != G.M_node )
+                delete M_node;
+            M_isView = G.M_isView && !keepOwnership;
             M_node = G.M_node;
             G.M_node = nullptr;
             M_master_id = std::move( G.M_master_id );
@@ -551,6 +558,15 @@ class Geo0D
     }
 
   private:
+    // Transfer freshly allocated coordinates without asking the pointer-copy
+    // constructor to allocate a second vector. Keep RAII until validation ends.
+    Geo0D( index_type id, std::unique_ptr<node_type> coordinates, bool boundary, bool isVertex )
+        : Geo0D( id, coordinates.get(), boundary, isVertex, true )
+    {
+        M_isView = false;
+        coordinates.release();
+    }
+
     bool M_isView;
     node_type * M_node;
 

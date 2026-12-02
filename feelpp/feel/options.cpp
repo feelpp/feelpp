@@ -1,18 +1,12 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- vim:fenc=utf-8:ft=cpp:et:sw=4:ts=4:sts=4
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Romain Hild <romain.hild@cemosis.fr>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileContributor: Vincent Huber <vincent.huber@cemosis.fr>
+// SPDX-FileContributor: JB Wahl <wahl.jb@gmail.com>
+// SPDX-FileCopyrightText: 2008-2012 Joseph Fourier University
+// SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-    SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-    SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
-
-    SPDX-FileCopyrightText: 2007-2011 Joseph Fourier University
-    SPDX-FileCopyrightText: 2011-2026 University of Strasbourg
-
-    SPDX-License-Identifier: LGPL-3.0-or-later
-*/
-/**
-   \file options.cpp
-   \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-   \date 2007-07-21
- */
 #include <boost/algorithm/string.hpp>
 
 #include <feel/options.hpp>
@@ -211,6 +205,42 @@ glpk_options( std::string const& prefix )
         ( prefixvm( prefix,"glpk.scaling").c_str(), po::value<int>()->default_value(128), "scaling options (1=geometric scaling, 16=equilibration scaling, 32=round scale factors to power of two, 64=skip scaling, 0x80=choose automatically)")
         ;
     return _options;
+}
+
+po::options_description io_options( std::string const& prefix )
+{
+    po::options_description options( "I/O writing " + prefix + " options" );
+    options.add_options()
+        ( prefixvm( prefix, "io.write.policy" ).c_str(), po::value<std::string>()->default_value( "automatic" ),
+          "automatic, root, aggregated, independent, or collective" )
+        ( prefixvm( prefix, "io.write.writers" ).c_str(), po::value<int>(),
+          "application writer count for aggregated I/O" )
+        ( prefixvm( prefix, "io.write.buffer-bytes" ).c_str(), po::value<std::int64_t>(),
+          "per-writer transport and coalescing buffer limit (default 4194304 bytes)" );
+    return options;
+}
+
+io::WriteOptions io_write_options( po::variables_map const& vm, std::string const& prefix )
+{
+    // Collect only the configured values so the typed parser can validate combinations.
+    std::string policy = "automatic";
+    std::optional<int> writers;
+    std::optional<std::size_t> bytes;
+    if ( auto it = vm.find( prefixvm( prefix, "io.write.policy" ) ); it != vm.end() )
+        policy = it->second.as<std::string>();
+    if ( auto it = vm.find( prefixvm( prefix, "io.write.writers" ) ); it != vm.end() )
+        writers = it->second.as<int>();
+
+    // Validate the signed CLI value before converting it to size_t.
+    if ( auto it = vm.find( prefixvm( prefix, "io.write.buffer-bytes" ) ); it != vm.end() )
+    {
+        auto value = it->second.as<std::int64_t>();
+        if ( value < 1024 || !std::in_range<std::size_t>( value ) )
+            throw io::ConfigurationError( "I/O buffer limit must be at least 1024 bytes and fit size_t" );
+        bytes = std::size_t( value );
+    }
+
+    return io::parseWriteOptions( policy, writers, bytes );
 }
 
 po::options_description
@@ -965,6 +995,7 @@ po::options_description
 exporter_options( std::string const& prefix )
 {
     po::options_description _options( "Exporter " + prefix + " options" );
+    _options.add( io_options( prefixvm( prefix, "exporter" ) ) );
     _options.add_options()
         // do export
         ( prefixvm( prefix,"export" ).c_str(), Feel::po::value<bool>()->default_value( true ), "true if export, false otherwise" )

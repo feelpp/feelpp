@@ -1,11 +1,7 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*-
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileCopyrightText: 2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-    SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-
-    SPDX-FileCopyrightText: 2026 University of Strasbourg
-
-    SPDX-License-Identifier: LGPL-3.0-or-later
-*/
 #define BOOST_TEST_MODULE mesh_metadata
 #include <feel/feelcore/testsuite.hpp>
 #include <feel/feeldiscr/mesh.hpp>
@@ -61,6 +57,28 @@ BOOST_AUTO_TEST_CASE( streamingMetadataAndSparseFragments )
     BOOST_CHECK_EQUAL( table.at( 10 )[0], 9999999999LL );
     BOOST_CHECK_THROW( table.at( 11 ), std::out_of_range );
     BOOST_CHECK_LT( table.storageBytes(), 1024 );
+}
+
+BOOST_AUTO_TEST_CASE( streamingGeometryMetadata )
+{
+    Feel::detail::PartitionMetadataReader<flag_type> reader( []( auto const&, int, int ) {} );
+    std::istringstream input( R"({"mesh":{"geometry":{"order":3,"cell_kind":0,"representation":1,"extension":[1,2,3]}}})" );
+    reader.read( input );
+    BOOST_REQUIRE( reader.M_geometry );
+    BOOST_CHECK_EQUAL( reader.M_geometry->size(), 3 );
+    BOOST_CHECK_EQUAL( reader.M_geometry->at( "order" ).get<int>(), 3 );
+    for ( auto invalid : {
+              R"({"mesh":{"geometry":3}})",
+              R"({"mesh":{"geometry":{"order":2}}})",
+              R"({"mesh":{"geometry":{"order":-1,"cell_kind":0,"representation":0}}})",
+              R"({"mesh":{"geometry":{"order":65536,"cell_kind":0,"representation":0}}})",
+              R"({"mesh":{"geometry":{"order":2,"cell_kind":256,"representation":0}}})",
+              R"({"mesh":{"geometry":{"order":2,"cell_kind":0,"representation":[]}}})" } )
+    {
+        Feel::detail::PartitionMetadataReader<flag_type> invalidReader( []( auto const&, int, int ) {} );
+        std::istringstream malformed( invalid );
+        BOOST_CHECK_THROW( invalidReader.read( malformed ), std::runtime_error );
+    }
 }
 
 BOOST_AUTO_TEST_CASE( legacyAndInvalidMetadata )
@@ -172,6 +190,62 @@ BOOST_AUTO_TEST_CASE( movedPointPreservesMarkerAndDuplicateInput )
 }
 
 #if defined( FEELPP_HAS_HDF5 )
+BOOST_AUTO_TEST_CASE( serialPartitionWriterIncludesEveryMarkedFaceVertex )
+{
+    // Create six vertices and mark one that the other partition will need.
+    using MeshType = Mesh<Simplex<2,1,3>>;
+    auto mesh = std::make_shared<MeshType>( Environment::worldCommPtr()->subWorldCommSeqPtr() );
+    for ( int i = 0; i < 6; ++i )
+    {
+        MeshType::point_type point( i );
+        point( 0 ) = i;
+        point( 1 ) = i % 2;
+        point( 2 ) = 0;
+        if ( i == 3 )
+            point.setMarker( 99 );
+        mesh->addPoint( std::move( point ) );
+    }
+
+    // Put the triangles in different partitions with disjoint vertex sets.
+    for ( int part = 0; part < 2; ++part )
+    {
+        MeshType::element_type element;
+        element.setId( part );
+        element.setProcessId( part );
+        element.setProcessIdInPartition( part );
+        for ( int n = 0; n < 3; ++n ) element.setPoint( n, mesh->point( 3 * part + n ) );
+        mesh->addElement( std::move( element ) );
+    }
+    // Add a marked face with one vertex from each triangle.
+    MeshType::face_type face;
+    face.setId( 0 );
+    face.setMarker( 4 );
+    face.setPoint( 0, mesh->point( 0 ) );
+    face.setPoint( 1, mesh->point( 3 ) );
+    mesh->addFace( std::move( face ) );
+
+    // The face owner needs one extra vertex in its archive.
+    MeshPartitionSet<MeshType> partitions( mesh, 2, { 0, 1 } );
+    BOOST_CHECK_EQUAL( partitions.statNumPointsAll( 0 ), 4 );
+    BOOST_CHECK_EQUAL( partitions.statNumPointsAll( 1 ), 3 );
+
+    // Check face references and verify the effect on the marked point and cell counts.
+    for ( rank_type part = 0; part < 2; ++part )
+    {
+        std::set<MeshType::size_type> ids;
+        for ( auto it = partitions.beginPoint( part ); it != partitions.endPoint( part ); ++it )
+            ids.insert( unwrap_ref( *it ).id() );
+
+        for ( auto it = partitions.beginMarkedFace( part ); it != partitions.endMarkedFace( part ); ++it )
+            for ( int n = 0; n < MeshType::face_type::numPoints; ++n )
+                BOOST_CHECK( ids.contains( unwrap_ref( *it ).point( n ).id() ) );
+
+        BOOST_CHECK_EQUAL( partitions.statNumPointsMarkedAll( part ), 1 );
+        BOOST_CHECK_EQUAL( partitions.statNumElementsActive( part ), 1 );
+        BOOST_CHECK_EQUAL( partitions.statNumElementsAll( part ), 1 );
+    }
+}
+
 BOOST_AUTO_TEST_CASE( partitionRoundTripPreservesEntityMarkers )
 {
     using MeshType = Mesh<Simplex<2, 1, 3>>;

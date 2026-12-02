@@ -1,28 +1,11 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*-
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileCopyrightText: 2016-2026 Feel++ Consortium
+// SPDX-License-Identifier: LGPL-2.1-or-later
 
-  This file is part of the Feel library
-
-  Author(s): Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-       Date: 2013-10-16
-
-  Copyright (C) 2013-2016 Feel++ Consortium
-
-  This library is free software; you can redistribute it and/or
-  modify it under the terms of the GNU Lesser General Public
-  License as published by the Free Software Foundation; either
-  version 2.1 of the License, or (at your option) any later version.
-
-  This library is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-  Lesser General Public License for more details.
-
-  You should have received a copy of the GNU Lesser General Public
-  License along with this library; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
-*/
 #ifndef FEELPP_MESHPARTITIONSET_HPP
 #define FEELPP_MESHPARTITIONSET_HPP 1
+
+#include <algorithm>
 
 namespace Feel
 {
@@ -463,24 +446,46 @@ MeshPartitionSet<MeshType>::buildAllPartInOneProcess()
                        }
                    });
 
+    // Assign marked subentities to a single owner and record their point references.
     auto updateMarkedSubEntities =
-        [&mapPointIdToPartsId](auto it, auto en, auto & containerMarkedEntities){
-            for ( ; it!=en ; ++it )
+        [this, &mapPointIdToPartsId, &ptsDone]( auto it, auto en, auto& containerMarkedEntities )
+        {
+            for ( ; it != en; ++it )
             {
                 auto const& entity = unwrap_ref( *it );
-                if ( !entity.hasMarker() ) continue;
+                if ( !entity.hasMarker() )
+                    continue;
+
+                // Collect candidate owners from every vertex of the entity.
                 std::set<rank_type> entityPartIds;
-                for ( uint16_type vLocId = 0 ; vLocId < entity.nPoints(); ++vLocId )
+                for ( uint16_type vLocId = 0; vLocId < entity.nPoints(); ++vLocId )
                 {
                     auto const& point = entity.point( vLocId );
                     auto const& partIdsAtPt = mapPointIdToPartsId.at( point.id() );
                     entityPartIds.insert( partIdsAtPt.begin(), partIdsAtPt.end() );
                 }
+
+                // Store the entity on the lowest candidate partition.
                 rank_type partId = *entityPartIds.begin();
-                containerMarkedEntities[partId].push_back(boost::cref(entity));
+                containerMarkedEntities[partId].push_back( boost::cref( entity ) );
+
+                // Include every vertex in the owner's point table, even when no
+                // active or ghost cell on that partition uses it.
+                for ( uint16_type n = 0; n < entity.nPoints(); ++n )
+                {
+                    auto const& point = entity.point( n );
+                    if ( ptsDone[partId].insert( point.id() ).second )
+                    {
+                        auto const& storedPoint = M_mesh->pointIterator( point.id() )->second;
+                        M_containerPoints[partId].push_back( boost::cref( storedPoint ) );
+                        if ( storedPoint.hasMarker() )
+                            M_containerMarkedPoints[partId].push_back( boost::cref( storedPoint ) );
+                    }
+                }
             }
         };
 
+    // Visit the marked entity types supported by the mesh dimension.
     if constexpr ( mesh_type::nDim >= 2 )
     {
         updateMarkedSubEntities( M_mesh->beginOrderedFace(), M_mesh->endOrderedFace(), M_containerMarkedFaces );
@@ -490,6 +495,19 @@ MeshPartitionSet<MeshType>::buildAllPartInOneProcess()
         updateMarkedSubEntities( M_mesh->beginOrderedEdge(), M_mesh->endOrderedEdge(), M_containerMarkedEdges );
     }
     updateMarkedSubEntities( M_mesh->beginOrderedPoint(), M_mesh->endOrderedPoint(), M_containerMarkedPoints );
+
+    // Keep one entry per vertex after assignment through faces, edges, and points.
+    for ( auto& [partId, points] : M_containerMarkedPoints )
+    {
+        std::sort( points.begin(), points.end(), []( auto const& a, auto const& b )
+        {
+            return unwrap_ref( a ).id() < unwrap_ref( b ).id();
+        } );
+        points.erase( std::unique( points.begin(), points.end(), []( auto const& a, auto const& b )
+        {
+            return unwrap_ref( a ).id() == unwrap_ref( b ).id();
+        } ), points.end() );
+    }
 
 #if 0
     //this->updateMarkedSubEntitiesAllPartInOneProcess<mesh_type>( mapPointInterProcess );
