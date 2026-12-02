@@ -76,6 +76,10 @@ void partition( nl::json const& configuration )
                 space = Pdh<0>( mesh );
                 field.emplace( space->element() );
                 visualization = Feel::exporter( _mesh = mesh, _geo = "static" );
+
+                // This exporter uses the sequential mesh on the master.
+                if ( visualization->type() == "ensightgold" )
+                    visualization->setWriteOptions( io::WriteOptions::root() );
             }
 
             // Write one native archive for each requested partition count.

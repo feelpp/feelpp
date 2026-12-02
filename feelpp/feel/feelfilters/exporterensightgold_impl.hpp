@@ -1,13 +1,9 @@
-/*
- * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
- * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
- * SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
- * SPDX-FileContributor: youldrouis <yacine.ould-rouis@cea.fr>
- *
- * SPDX-FileCopyrightText: 2026 University of Strasbourg
- *
- * SPDX-License-Identifier: LGPL-3.0-or-later
- */
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
+// SPDX-FileContributor: youldrouis <yacine.ould-rouis@cea.fr>
+// SPDX-FileCopyrightText: 2014-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
 #ifndef FEELPP_EXPORTERENSIGHTGOLD_CPP
 #define FEELPP_EXPORTERENSIGHTGOLD_CPP 1
@@ -127,6 +123,8 @@ template<typename MeshType, int N>
 void
 ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWriteOnDisk ) const
 {
+    // Resolve the writer plan before any geometry or field opens a file.
+    M_lastSavePhases = {};
     tic();
     resolveIOPolicy();
 
@@ -137,7 +135,7 @@ ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWr
             tic();
             int stepIndex = TS_INITIAL_INDEX;
             writeGeoFiles( __ts, __ts->mesh(), stepIndex, true );
-            toc("ExporterEnsightGold::save geo",Environment::logVerbosityLevel()>1);
+            M_lastSavePhases.geometry += toc( "ExporterEnsightGold::save geo", Environment::logVerbosityLevel() > 1 );
         }
         else
         {
@@ -148,28 +146,31 @@ ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWr
                 bool isFirstStep = ( stepIndex == __ts->firstActiveStep()->activeIndex() );
                 tic();
                 writeGeoFiles( __ts, mesh,stepIndex,isFirstStep );
-                toc("ExporterEnsightGold::save geo",Environment::logVerbosityLevel()>1);
+                M_lastSavePhases.geometry += toc( "ExporterEnsightGold::save geo", Environment::logVerbosityLevel() > 1 );
                 tic();
                 writeVariableFiles( __ts, __step );
-                toc("ExporterEnsightGold::save variables",Environment::logVerbosityLevel()>1);
+                M_lastSavePhases.fields += toc( "ExporterEnsightGold::save variables", Environment::logVerbosityLevel() > 1 );
             }
         }
         if ( this->hasStaticFields() && this->supportsNativeStaticFields() && !this->staticFieldsWritten() && M_cache_mp.count(__ts->name()) )
         {
+            tic();
             auto const& snapshot = this->staticFields();
             saveFields<true>( __ts, snapshot, true, "", true, snapshot->beginNodal(), snapshot->endNodal(), true );
             saveFields<false>( __ts, snapshot, true, "", true, snapshot->beginElement(), snapshot->endElement(), true );
             this->markStaticFieldsWritten();
+            M_lastSavePhases.fields += toc( "ExporterEnsightGold::save static variables", Environment::logVerbosityLevel() > 1 );
         }
     }
 
+    // Publish the case and server-of-servers descriptors after payload output.
     tic();
     writeCaseFile();
-    toc("ExporterEnsightGold::save case",Environment::logVerbosityLevel()>1);
+    M_lastSavePhases.metadata += toc( "ExporterEnsightGold::save case", Environment::logVerbosityLevel() > 1 );
 
     tic();
     writeSoSFile();
-    toc("ExporterEnsightGold::save sos",Environment::logVerbosityLevel()>1);
+    M_lastSavePhases.metadata += toc( "ExporterEnsightGold::save sos", Environment::logVerbosityLevel() > 1 );
 
     toc("ExporterEnsightGold::save", Environment::logVerbosityLevel() > 0 );
 }
@@ -589,9 +590,9 @@ ExporterEnsightGold<MeshType,N>::writeGeoFiles( timeset_ptrtype __ts, mesh_ptrty
     }
 
     if( M_mergeTimeSteps && !writeNewGeoFile )
-        openFile( this->worldComm().comm(), str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+        openFile( str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
     else
-        openFile( this->worldComm().comm(), str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+        openFile( str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
 
     //MPI_Info_free(&info);
     free(str);
@@ -1546,20 +1547,15 @@ ExporterEnsightGold<MeshType,N>::saveFields( timeset_ptrtype __ts, typename supe
         //init MPI_Info object fromhints defined as environment variables
         //MPI_Info info = initIoInfoFromEnvVars();
         if ( M_mergeTimeSteps && !writeNewFile )
-            openFile( this->worldComm().comm(), str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+            openFile( str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
         else
-            openFile( this->worldComm().comm(), str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+            openFile( str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
 
         //MPI_Info_free(&info);
         free(str);
 
         // INIT CURSOR IN FILE
         posInFile = 0;
-#if 0
-        // trunc the file ( not works always, some part are not good sometimes ??)
-        if ( writeNewFile )
-            MPI_File_set_size( fh, posInFile );
-#endif
         Feel::detail::FileIndex index( this->worldCommPtr() );
 
         if( M_mergeTimeSteps )

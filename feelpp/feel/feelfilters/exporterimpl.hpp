@@ -1,19 +1,9 @@
-/*
- * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
- * SPDX-FileContributor: Benjamin Vanthong <benjamin.vanthong@gmail.com>
- * SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
- *
- * SPDX-FileCopyrightText: 2010-2014 University of Strasbourg
- *
- * SPDX-License-Identifier: LGPL-3.0-or-later
- */
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Benjamin Vanthong <benjamin.vanthong@gmail.com>
+// SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
+// SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-/**
-   \file exporterimpl.hpp
-   \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-   \author Benjamin Vanthong <benjamin.vanthong@gmail.com>
-   \date 2010-04-21
- */
 #include <boost/tokenizer.hpp>
 #include <boost/token_functions.hpp>
 #include <boost/algorithm/string/split.hpp>
@@ -144,6 +134,7 @@ Exporter<MeshType, N>::Exporter( Exporter const & __ex )
     M_use_single_transient_file( __ex.M_use_single_transient_file ),
     M_type( __ex.M_type ),
     M_prefix( __ex.M_prefix ),
+    M_optionsPrefix( __ex.M_optionsPrefix ),
     M_freq( __ex.M_freq ),
     M_ft( __ex.M_ft ),
     M_path( __ex.M_path ),
@@ -285,6 +276,9 @@ template<typename MeshType, int N>
 Exporter<MeshType, N>*
 Exporter<MeshType, N>::setOptions( std::string const& exp_prefix )
 {
+    // Keep the configuration namespace independent of the output filename.
+    M_optionsPrefix = exp_prefix;
+
     //M_do_export = Environment::vm(_prefix+"export"].template as<bool>();
     M_do_export = Environment::vm(_name="exporter.export",_prefix=exp_prefix).template as<bool>();
     M_type =  Environment::vm(_name="exporter.format",_prefix=exp_prefix).template as<std::string>();

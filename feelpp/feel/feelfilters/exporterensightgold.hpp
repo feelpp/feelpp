@@ -1,32 +1,21 @@
-/*
- * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
- * SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
- * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
- *
- * SPDX-FileCopyrightText: 2007-2012 Universite Joseph Fourier (Grenoble I)
- *
- * SPDX-License-Identifier: LGPL-3.0-or-later
- */
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileCopyrightText: 2008-2012 Universite Joseph Fourier (Grenoble I)
+// SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-/**
-   \file ExporterEnsightGold.hpp
-   \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-   \author Alexandre Ancel <alexandre.ancel@cemosis.fr>
-   \date 2006-11-26
- */
 #ifndef FEELPP_FILTERS_EXPORTERENSIGHTGOLD_HPP
 #define FEELPP_FILTERS_EXPORTERENSIGHTGOLD_HPP 1
 
 #include <algorithm>
 #include <fstream>
 #include <iostream>
-#include <limits>
+#include <memory>
 #include <optional>
-#ifdef __linux__
-#include <linux/magic.h>
-#include <sys/vfs.h>
-#endif
+#include <string_view>
 
+#include <feel/feelfilters/detail/ensightgoldpayloadwriter.hpp>
 #include <feel/feelfilters/detail/fileindex.hpp>
 #include <feel/feelfilters/detail/meshcontiguousnumberingmapping.hpp>
 #include <feel/feelmesh/filters.hpp>
@@ -59,14 +48,49 @@ template <typename MeshType, int N> class ExporterEnsightGold : public Exporter<
     //! is not supported correctly by the verified ParaView legacy reader.
     bool supportsNativeStaticFields() const override { return !M_mergeTimeSteps; }
 
-    //! \brief Select automatic, independent or bounded-memory root writes.
-    //! All ranks must select the same policy before the first save. Automatic
-    //! uses Root on Linux NFS; Independent requires a validated filesystem.
+    //! Per-rank wall times from the most recent save. Reductions belong to the caller.
+    struct SavePhases
+    {
+        double geometry = 0.; //!< Geometry preparation and payload time in seconds.
+        double fields = 0.;   //!< Field payload time in seconds.
+        double metadata = 0.; //!< Case and server-of-servers descriptor time in seconds.
+    };
+
+    //! Borrow the timings on this rank after the latest save.
+    SavePhases const& lastSavePhases() const noexcept { return M_lastSavePhases; }
+
+    /** @brief Set a compatibility policy on every producer before the first save.
+     * @throws std::logic_error If the exporter has already resolved its writer plan.
+     */
     void setIOPolicy( ExporterIOPolicy policy ) override
     {
-        if ( !M_resolvedIOPath.empty() )
+        if ( M_payloadWriter )
             throw std::logic_error( "EnSight I/O policy is frozen after the first save" );
         M_ioPolicy = policy;
+        M_explicitIOPolicy = true;
+        M_explicitWriteOptions = false;
+    }
+
+    /**
+     * @brief Select the MPI file participants and bounded payload transport.
+     * Call on every exporter rank before the first save. Automatic uses one
+     * application writer on Linux NFS. An explicit multi-writer NFS plan
+     * places the writers on one filesystem client.
+     * @param options Identical writing options on all producers.
+     * @throws std::logic_error If the exporter has already resolved its writer plan.
+     * @code{.cpp}
+     * auto output = exporter( _mesh = mesh, _name = "temperature", _geo = "static" );
+     * output->setWriteOptions( io::WriteOptions::root() );
+     * output->step( time )->add( "temperature", field );
+     * output->save();
+     * @endcode
+     */
+    void setWriteOptions( io::WriteOptions const& options ) override
+    {
+        if ( M_payloadWriter )
+            throw std::logic_error( "EnSight write options are frozen after the first save" );
+        M_writeOptions = options;
+        M_explicitWriteOptions = true;
     }
 
   protected:
@@ -135,6 +159,9 @@ template <typename MeshType, int N> class ExporterEnsightGold : public Exporter<
     {
         init();
         M_ioPolicy = ex.M_ioPolicy;
+        M_writeOptions = ex.M_writeOptions;
+        M_explicitIOPolicy = ex.M_explicitIOPolicy;
+        M_explicitWriteOptions = ex.M_explicitWriteOptions;
     }
 
     ~ExporterEnsightGold() override;
@@ -171,194 +198,94 @@ template <typename MeshType, int N> class ExporterEnsightGold : public Exporter<
     void save( steps_write_on_disk_type const &stepsToWriteOnDisk ) const override;
 
   private:
-    static constexpr MPI_Offset S_payloadChunkSize = 1024 * 1024;
-    static constexpr std::size_t S_payloadBatchSize = 4 * S_payloadChunkSize;
-
-    //! \brief Collectively resolve and cache the I/O policy for this destination.
+    //! Resolve file participation once per destination before opening any payload.
     void resolveIOPolicy() const
     {
-        if ( M_resolvedIOPath == this->path() )
+        if ( M_payloadWriter && M_resolvedIOPath == this->path() )
             return;
-        int requested = static_cast<int>( M_ioPolicy );
-        int minimum = 0;
-        int maximum = 0;
-        checkMpiIo(
-            MPI_Allreduce( &requested, &minimum, 1, MPI_INT, MPI_MIN, this->worldComm().comm() ),
-            "minimum I/O policy" );
-        checkMpiIo(
-            MPI_Allreduce( &requested, &maximum, 1, MPI_INT, MPI_MAX, this->worldComm().comm() ),
-            "maximum I/O policy" );
-        if ( minimum != maximum || minimum < static_cast<int>( ExporterIOPolicy::Automatic ) ||
-             maximum > static_cast<int>( ExporterIOPolicy::Root ) )
-            throw std::invalid_argument(
-                "EnSight I/O policy must be valid and identical on all ranks" );
-        int useRoot = M_ioPolicy == ExporterIOPolicy::Root;
-#ifdef __linux__
-        if ( M_ioPolicy == ExporterIOPolicy::Automatic )
+
+        auto const& comm = this->worldComm().comm();
+
+        // Explicit typed options take precedence over the compatibility setter and CLI.
+        auto options = io::resolveWriteOptions( comm, [&] {
+            if ( M_explicitWriteOptions )
+                return M_writeOptions;
+            if ( M_explicitIOPolicy )
+                return toWriteOptions( M_ioPolicy );
+            return io_write_options( Environment::vm(), prefixvm( this->optionsPrefix(), "exporter" ) );
+        } );
+        auto plan = io::WriterPlan::make( comm, options, this->path(), this->worldComm().masterRank() );
+
+        // Release the old transport before replacing the plan it references.
+        M_payloadWriter.reset();
+        M_writerPlan.emplace( std::move( plan ) );
+
+        // Select a transport for the producer ranks and agree any allocation failure.
+        std::string error;
+        try
         {
-            struct statfs info;
-            if ( ::statfs( this->path().c_str(), &info ) != 0 )
-                checkMpiIo( MPI_ERR_IO, "cannot identify output filesystem" );
-            useRoot = info.f_type == NFS_SUPER_MAGIC;
+            switch ( M_writerPlan->mode() )
+            {
+            case io::WriterPlan::Mode::Aggregated:
+                M_payloadWriter = std::make_unique<Feel::detail::EnSightGoldAggregatedWriter>( *M_writerPlan );
+                break;
+            case io::WriterPlan::Mode::Independent:
+                M_payloadWriter = std::make_unique<Feel::detail::EnSightGoldIndependentWriter>( comm );
+                break;
+            case io::WriterPlan::Mode::Collective:
+                M_payloadWriter = std::make_unique<Feel::detail::EnSightGoldCollectiveWriter>( comm );
+                break;
+            }
         }
-#endif
-        int anyRoot = 0;
-        checkMpiIo(
-            MPI_Allreduce( &useRoot, &anyRoot, 1, MPI_INT, MPI_MAX, this->worldComm().comm() ),
-            "resolve I/O policy" );
-        M_useRootIO = anyRoot;
-        if ( M_useRootIO && !M_payloadComm )
-            M_payloadComm.emplace( this->worldComm().comm(), mpi::comm_duplicate );
-        if ( M_useRootIO && this->worldComm().isMasterRank() )
-            M_payloadBuffer.resize( S_payloadBatchSize );
+        catch ( std::exception const& exception )
+        {
+            error = exception.what();
+        }
+
+        if ( auto agreed = io::detail::agreeError( comm, std::move( error ) ); !agreed.empty() )
+        {
+            M_payloadWriter.reset();
+            M_writerPlan.reset();
+            throw io::ConfigurationError( "Cannot prepare EnSight payload storage: " + agreed );
+        }
         M_resolvedIOPath = this->path();
     }
 
-    //! \brief Collectively write a distributed payload, including empty ranks.
-    //! Independent uses the original disjoint MPI writes. Root receives byte
-    //! ranges on a private communicator in chunks of at most 1 MiB, and batches
-    //! adjacent chunks into writes of at most 4 MiB. This keeps a single NFS
-    //! writer without a full-field gather allocation.
-    //! \param offset Absolute byte offset of this rank's range.
-    //! \param count Number of datatype entries in this rank's input buffer.
-    void writePayload( MPI_File file, MPI_Offset offset, void const *data, std::size_t count,
-                       MPI_Datatype datatype, MPI_Status *status ) const
+    //! The serializer computes absolute offsets and all producer ranks participate.
+    void writePayload( MPI_File file, MPI_Offset offset, void const* data, std::size_t count,
+                       MPI_Datatype datatype, MPI_Status* status ) const
     {
-        int const width = validateWriteRange( offset, data, count, datatype );
-        if ( !M_useRootIO )
-        {
-            writeAt( file, offset, data, count, datatype, status );
-            return;
-        }
-        int rank = M_payloadComm->rank();
-        int size = M_payloadComm->size();
-        if ( count > std::size_t( std::numeric_limits<MPI_Offset>::max() / width ) )
-            checkMpiIo( MPI_ERR_COUNT, "payload byte count overflow" );
-        MPI_Offset descriptor[2] = { offset, MPI_Offset( count ) * width };
-        int const root = this->worldComm().masterRank();
-
-        std::vector<MPI_Offset> ranges( rank == root ? 2 * size : 0 );
-        checkMpiIo( MPI_Gather( descriptor, 2, MPI_OFFSET, ranges.data(), 2, MPI_OFFSET, root,
-                                *M_payloadComm ),
-                    "gather payload ranges" );
-        constexpr MPI_Offset chunkSize = S_payloadChunkSize;
-        auto const *bytes = static_cast<char const *>( data );
-        if ( rank != root )
-        {
-            for ( MPI_Offset sent = 0; sent < descriptor[1]; sent += chunkSize )
-            {
-                int n = int( std::min( chunkSize, descriptor[1] - sent ) );
-                checkMpiIo( MPI_Send( bytes + sent, n, MPI_BYTE, root, 0, *M_payloadComm ),
-                            "send payload" );
-            }
-        }
-        else
-        {
-            MPI_Offset batchOffset = 0;
-            std::size_t used = 0;
-            auto flush = [&]() {
-                if ( used )
-                {
-                    writeAt( file, batchOffset, M_payloadBuffer.data(), used, MPI_BYTE, status );
-                    used = 0;
-                }
-            };
-
-            for ( int peer = 0; peer < size; ++peer )
-                for ( MPI_Offset received = 0; received < ranges[2 * peer + 1];
-                      received += chunkSize )
-                {
-                    int const n = int( std::min( chunkSize, ranges[2 * peer + 1] - received ) );
-                    auto const offset = ranges[2 * peer] + received;
-                    // Preserve rank order and never fill a gap with batch data.
-                    if ( used && ( offset != batchOffset + MPI_Offset( used ) ||
-                                   std::size_t( n ) > M_payloadBuffer.size() - used ) )
-                        flush();
-                    if ( !used )
-                        batchOffset = offset;
-
-                    auto *destination = M_payloadBuffer.data() + used;
-                    if ( peer == root )
-                        std::copy_n( bytes + received, n, destination );
-                    else
-                    {
-                        checkMpiIo( MPI_Recv( destination, n, MPI_BYTE, peer, 0,
-                                              *M_payloadComm, status ),
-                                    "receive payload" );
-                        int receivedCount = 0;
-                        checkMpiIo( MPI_Get_count( status, MPI_BYTE, &receivedCount ),
-                                    "payload receive count" );
-                        if ( receivedCount != n )
-                            checkMpiIo( MPI_ERR_IO, "short payload receive" );
-                    }
-                    used += n;
-                }
-            flush();
-        }
+        M_payloadWriter->write( file, { offset, data, count, datatype }, status );
     }
 
-    //! \brief Abort the exporter communicator on an MPI-I/O failure.
-    //! Independent writes must not throw on one rank while peers enter a
-    //! collective close. MPI_Abort is the fail-fast policy for unrecoverable I/O.
-    //! \param error MPI return code.
-    //! \param operation Operation/path included in the diagnostic.
-    void checkMpiIo( int error, std::string const &operation ) const
+    void checkMpiIo( int error, std::string_view operation ) const
     {
-        if ( error == MPI_SUCCESS )
-            return;
-        char message[MPI_MAX_ERROR_STRING];
-        int length = 0;
-        MPI_Error_string( error, message, &length );
-        std::cerr << "EnSight Gold " << operation << ": " << std::string( message, length )
-                  << std::endl;
-        MPI_Abort( this->worldComm().comm(), error );
-        std::terminate();
+        Feel::detail::checkEnSightGoldIo( this->worldComm().comm(), error, operation );
     }
 
-    //! \brief Validate contiguous basic-datatype byte ranges without overflowing offsets.
-    //! \return Datatype width in bytes; invalid input aborts the exporter communicator.
-    int validateWriteRange( MPI_Offset offset, void const *data, std::size_t count,
-                            MPI_Datatype datatype ) const
+    //! Write metadata and trailers at explicit offsets on the master.
+    void writeAt( MPI_File file, MPI_Offset offset, void const* data, std::size_t count,
+                  MPI_Datatype datatype, MPI_Status* status ) const
     {
-        int width = 0;
-        MPI_Aint lower = 0;
-        MPI_Aint extent = 0;
-        checkMpiIo( MPI_Type_size( datatype, &width ), "datatype size" );
-        checkMpiIo( MPI_Type_get_extent( datatype, &lower, &extent ), "datatype extent" );
-        if ( width <= 0 || lower != 0 || extent != width || offset < 0 ||
-             count > std::size_t( ( std::numeric_limits<MPI_Offset>::max() - offset ) / width ) ||
-             ( count && !data ) )
-            checkMpiIo( MPI_ERR_COUNT, "invalid or overflowing write range" );
-        return width;
+        Feel::detail::writeEnSightGoldAt( this->worldComm().comm(), file, { offset, data, count, datatype }, status );
     }
 
-    //! \brief Checked independent write, including MPI's 32-bit count limit.
-    void writeAt( MPI_File file, MPI_Offset offset, void const *data, std::size_t count,
-                  MPI_Datatype datatype, MPI_Status *status ) const
+    //! The plan supplies the only communicator allowed to open this file.
+    void openFile( char const* filename, int mode, MPI_Info info, MPI_File* file ) const
     {
-        validateWriteRange( offset, data, count, datatype );
-        if ( count > std::size_t( std::numeric_limits<int>::max() ) || offset < 0 )
-            checkMpiIo( MPI_ERR_COUNT, "write count/offset exceeds supported range" );
-        checkMpiIo( MPI_File_write_at( file, offset, data, int( count ), datatype, status ),
-                    "MPI_File_write_at" );
-        int written = 0;
-        checkMpiIo( MPI_Get_count( status, datatype, &written ), "MPI_Get_count" );
-        if ( written != int( count ) )
-            checkMpiIo( MPI_ERR_IO, "short MPI_File_write_at" );
+        *file = MPI_FILE_NULL;
+        if ( auto const* writers = M_writerPlan->writerCommunicator() )
+            checkMpiIo( io::openMPIFile( *writers, filename, mode, info, file ),
+                        "MPI_File_open " + std::string( filename ) );
     }
 
-    //! \brief Checked collective open, reporting the failing filename.
-    void openFile( MPI_Comm comm, char const *filename, int mode, MPI_Info info,
-                   MPI_File *file ) const
+    //! Finish every producer before closing on the writer subset.
+    void closeFile( MPI_File* file ) const
     {
-        checkMpiIo( MPI_File_open( comm, filename, mode, info, file ),
-                    "MPI_File_open " + std::string( filename ) );
-    }
-
-    //! \brief Checked collective close.
-    void closeFile( MPI_File *file ) const
-    {
-        checkMpiIo( MPI_File_close( file ), "MPI_File_close" );
+        M_writerPlan->synchronize();
+        if ( auto const* writers = M_writerPlan->writerCommunicator() )
+            checkMpiIo( io::closeMPIFile( *writers, file ), "MPI_File_close" );
+        M_writerPlan->synchronize();
     }
 
     //! init the ensight exporter
@@ -408,12 +335,13 @@ template <typename MeshType, int N> class ExporterEnsightGold : public Exporter<
   private:
     //! Requested policy and destination-specific resolution; metadata always uses the master.
     ExporterIOPolicy M_ioPolicy = ExporterIOPolicy::Automatic;
+    io::WriteOptions M_writeOptions;
+    bool M_explicitIOPolicy = false;
+    bool M_explicitWriteOptions = false;
     mutable std::string M_resolvedIOPath;
-    mutable bool M_useRootIO = false;
-    //! Private message context prevents collisions with application communication.
-    mutable std::optional<mpi::communicator> M_payloadComm;
-    //! Bounded master-only staging storage, independent of global mesh size/rank count.
-    mutable std::vector<char> M_payloadBuffer;
+    mutable std::optional<io::WriterPlan> M_writerPlan;
+    mutable std::unique_ptr<Feel::detail::EnSightGoldPayloadWriter> M_payloadWriter;
+    mutable SavePhases M_lastSavePhases;
     mutable std::string M_filename;
     mutable std::string M_element_type;
     mutable std::string M_face_type;

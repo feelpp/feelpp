@@ -1,18 +1,9 @@
-/*
- * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
- * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
- *
- * SPDX-FileCopyrightText: 2007-2012 Universite Joseph Fourier (Grenoble I)
- * SPDX-FileCopyrightText: 2011-2016 University of Strasbourg
- *
- * SPDX-License-Identifier: LGPL-3.0-or-later
- */
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileCopyrightText: 2008-2012 Universite Joseph Fourier (Grenoble I)
+// SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-/**
-   \file Exporter.hpp
-   \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-   \date 2004-11-09
- */
 #ifndef FEELPP_FILTERS_EXPORTER_H
 #define FEELPP_FILTERS_EXPORTER_H
 
@@ -231,12 +222,30 @@ public:
     }
 
     /**
+     * @brief Configure file participants and bounded payload transport.
+     * Call on every exporter rank before the first save. A supporting backend
+     * gives explicit options priority over the matching CLI and configuration
+     * options. The default backend contract accepts automatic selection.
+     * @param options Identical writing options on every exporter rank.
+     * @throws std::invalid_argument For explicit policies on unsupported backends.
+     * @see io::WriteOptions, ExporterEnsightGold::setWriteOptions
+     */
+    virtual void setWriteOptions( io::WriteOptions const& options )
+    {
+        if ( !std::holds_alternative<io::Automatic>( options.strategy() ) )
+            throw std::invalid_argument( "this exporter does not support explicit write options" );
+    }
+
+    /**
      * \return the prefix of the exported file names
      */
     std::string const& prefix() const
     {
         return M_prefix;
     }
+
+    //! Configuration namespace, distinct from the output filename prefix.
+    std::string const& optionsPrefix() const noexcept { return M_optionsPrefix; }
 
     /**
      * \return the frequency at which the results are saved
@@ -841,6 +850,7 @@ protected:
     bool M_use_single_transient_file;
     std::string M_type;
     std::string M_prefix;
+    std::string M_optionsPrefix;
     int M_freq;
     FileType M_ft;
     std::string M_path;
