@@ -1,0 +1,103 @@
+= MPI writer selection for EnSight Gold
+
+`Feel::io::WriteOptions` selects which processes open and write each file.
+All producer ranks take part in the exporter. The writer plan gives a
+file communicator only to the ranks that will write payload or metadata.
+
+== Choosing a policy
+
+[cols="1,3",options="header"]
+|===
+| Policy | File participation and payload transport
+| `automatic()` | One application writer on detected Linux NFS. Independent writes elsewhere.
+| `root()` | One application writer receives and coalesces payload ranges.
+| `aggregated(k)` | Exactly `k` application writers. Each writer serves a group of producer ranks.
+| `independent()` | Each rank writes its own byte ranges.
+| `collective()` | All ranks participate in collective MPI-IO, including those with no entries.
+|===
+
+On NFS, multiple file writers must share one filesystem client. An aggregated
+plan selects writers on the root's client and rejects counts that exceed its
+capacity. An independent or collective plan on NFS requires the producer
+communicator to fit on one client. MPI-IO hints govern any internal
+aggregation within MPI.
+
+== C++ and command-line configuration
+
+Set the same policy on all exporter ranks before the first save. Explicit
+C++ settings take precedence over the associated CLI and configuration
+options. EnSight Gold also accepts the existing `ExporterIOPolicy` setter.
+
+[source,cpp]
+----
+using namespace Feel;
+auto output = exporter( _mesh = mesh, _name = "temperature", _geo = "static" );
+
+// Keep file operations on one rank and bound each writer's payload storage.
+output->setWriteOptions( io::WriteOptions::root().withBufferLimit( 4 * 1024 * 1024 ) );
+
+// Add the field to a snapshot and save from all producer ranks.
+output->step( time )->add( "temperature", field );
+output->save();
+----
+
+The CLI accepts `--exporter.io.write.policy=root`. To select four writers on
+one NFS client, use `--exporter.io.write.policy=aggregated
+--exporter.io.write.writers=4`. The same values can be read from a
+configuration file.
+
+[source,ini]
+----
+[exporter.io.write]
+policy=aggregated
+writers=4
+buffer-bytes=4194304
+----
+
+The buffer limit is per writer and excludes rank-level control descriptors.
+A count is valid with `root` or `aggregated`. The `root` policy always uses
+exactly one file participant.
+
+== Contract for I/O backends
+
+`WriterPlan::make` resolves a destination directory before opening output.
+`WriterPlan::forFile` agrees the full filename and probes its parent
+directory, avoiding an early negative lookup for the target on NFS clients.
+Rank-local configuration errors, inconsistent paths and invalid placement
+are reported on the producer communicator before file I/O.
+
+Use the plan's `writerCommunicator()` to open and close an MPI file. A rank
+outside that communicator keeps `MPI_FILE_NULL`. The payload stage can
+stream bounded chunks from all producers to their assigned writers. Empty
+producers still take part in the operation. Coalescing combines adjacent
+regions and preserves gaps and absolute file offsets.
+
+[source,cpp]
+----
+auto plan = io::WriterPlan::forFile( comm, io::WriteOptions::root(), filename );
+MPI_File file = MPI_FILE_NULL;
+
+// Only the selected writer obtains a file handle.
+if ( auto const* writer = plan.writerCommunicator() )
+{
+    int const error = io::openMPIFile( *writer, filename.c_str(), MPI_MODE_CREATE | MPI_MODE_WRONLY,
+                                      MPI_INFO_NULL, &file );
+    if ( error != MPI_SUCCESS )
+        MPI_Abort( comm, error );
+}
+
+// All producers use the plan for payload transport before the writer closes.
+plan.synchronize();
+if ( auto const* writer = plan.writerCommunicator() )
+{
+    int const error = io::closeMPIFile( *writer, &file );
+    if ( error != MPI_SUCCESS )
+        MPI_Abort( comm, error );
+}
+plan.synchronize();
+----
+
+EnSight Gold owns the file layout, offsets and lifetime. The transport writes
+the ranges supplied by that serializer. `lastSavePhases()` reports local
+geometry, field and descriptor wall times from the last save. An application
+can reduce the timings across its producers.

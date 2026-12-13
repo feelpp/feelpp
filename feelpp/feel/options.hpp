@@ -1,23 +1,14 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- vim:fenc=utf-8:ft=cpp:et:sw=4:ts=4:sts=4
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileCopyrightText: 2008-2012 Joseph Fourier University
+// SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-    SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-    SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
-
-    SPDX-FileCopyrightText: 2007-2011 Joseph Fourier University
-    SPDX-FileCopyrightText: 2011-2026 University of Strasbourg
-
-    SPDX-License-Identifier: LGPL-3.0-or-later
-*/
-
-/**
-   \file options.hpp
-   \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-   \date 2007-07-21
- */
 #ifndef FEELPP_OPTIONS_HPP
 #define FEELPP_OPTIONS_HPP 1
 
 #include <boost/program_options.hpp>
+#include <feel/feelcore/iowriter.hpp>
 #include <feel/feelopt/solveroptimizationoptions.hpp>
 
 namespace Feel
@@ -55,6 +46,22 @@ po::options_description backendpetsc_options( std::string const& prefix = "" );
 po::options_description mesh_options( int Dim, std::string const& prefix = "" );
 
 po::options_description mesh_options( std::string const& prefix = "" );
+
+/**
+ * @brief Register the shared writing settings under `<prefix>.io.write.*`.
+ * @param prefix Component or exporter options namespace.
+ * @return Options for the policy, application writer count and payload buffer limit.
+ */
+po::options_description io_options( std::string const& prefix = "" );
+
+/**
+ * @brief Parse the shared writing settings into the typed I/O policy.
+ * @param vm Parsed command-line or configuration-file variables.
+ * @param prefix Namespace used to register the options.
+ * @throws io::ConfigurationError For invalid or contradictory settings.
+ * @see io_options, io::resolveWriteOptions
+ */
+io::WriteOptions io_write_options( po::variables_map const& vm, std::string const& prefix = "" );
 
 po::options_description gmsh_options( std::string const& prefix = "" );
 

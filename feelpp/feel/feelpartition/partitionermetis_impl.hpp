@@ -1,26 +1,7 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t  -*-
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileCopyrightText: 2008-2026 Feel++ Consortium
+// SPDX-License-Identifier: LGPL-2.1-or-later
 
- This file is part of the Feel++ library
-
- Author(s): Christophe Prud'homme <christophe.prudhomme@feelpp.org>
- Date: 17 May 2015
-
- Copyright (C) 2015 Feel++ Consortium
-
- This library is free software; you can redistribute it and/or
- modify it under the terms of the GNU Lesser General Public
- License as published by the Free Software Foundation; either
- version 2.1 of the License, or (at your option) any later version.
-
- This library is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
- Lesser General Public License for more details.
-
- You should have received a copy of the GNU Lesser General Public
- License along with this library; if not, write to the Free Software
- Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
- */
 #ifndef FEELPP_PARTITIONERMETIS_IMPL_HPP
 #define FEELPP_PARTITIONERMETIS_IMPL_HPP 1
 #include <feel/feelcore/timeutils.hpp>
@@ -229,18 +210,12 @@ PartitionerMetis<MeshType>::partitionImpl( mesh_ptrtype mesh, rank_type np, Iter
 
                 CHECK( gid < vwgt.size() ) << "Invalid gid " << gid << " greater or equal than " << vwgt.size();
 
-                // maybe there is a better weight?
-                // The weight is used to define what a balanced graph is
-                //if(!_weights)
-                vwgt[gid] = elt.numPoints;
-                //else
-                    
-                //vwgt[gid] = static_cast<Metis::idx_t>((*_weights)[elem->id()]);
-
-                unsigned int num_neighbors = 0;
+                // Weight the element by its actual geometry point count, including runtime orders.
+                vwgt[gid] = elt.nPoints();
 
                 // Loop over the element's neighbors.  An element
                 // adjacency corresponds to a face neighbor
+                unsigned int num_neighbors = 0;
                 for ( uint16_type ms=0; ms < elt.nNeighbors(); ms++ )
                 {
                     element_type const* neighbor = NULL;

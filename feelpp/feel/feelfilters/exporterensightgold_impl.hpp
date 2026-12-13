@@ -1,11 +1,10 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- vim:fenc=utf-8:ft=cpp:et:sw=4:ts=4:sts=4
+// SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+// SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+// SPDX-FileContributor: Alexandre Ancel <alexandre.ancel@cemosis.fr>
+// SPDX-FileContributor: youldrouis <yacine.ould-rouis@cea.fr>
+// SPDX-FileCopyrightText: 2014-2026 University of Strasbourg
+// SPDX-License-Identifier: LGPL-3.0-or-later
 
-    SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-
-    SPDX-FileCopyrightText: 2026 University of Strasbourg
-
-    SPDX-License-Identifier: LGPL-3.0-or-later
-*/
 #ifndef FEELPP_EXPORTERENSIGHTGOLD_CPP
 #define FEELPP_EXPORTERENSIGHTGOLD_CPP 1
 
@@ -53,41 +52,7 @@ template<typename MeshType, int N>
 void
 ExporterEnsightGold<MeshType,N>::init()
 {
-    /* define ensight named constant for the different faces/elements */
-    if ( mesh_type::nDim == 1 )
-        if ( mesh_type::Shape == SHAPE_LINE )
-        {
-            M_element_type = ( mesh_type::nOrder == 1 )?"bar2":"bar3";
-            M_face_type = "point";
-        }
-
-    if ( mesh_type::nDim == 2 )
-    {
-        if ( mesh_type::Shape == SHAPE_TRIANGLE )
-            M_element_type = ( mesh_type::nOrder == 1 )?"tria3":"tria6";
-
-        else if ( mesh_type::Shape == SHAPE_QUAD )
-            M_element_type = ( mesh_type::nOrder == 1 )?"quad4":"quad8";
-
-        M_face_type = ( mesh_type::nOrder == 1 )?"bar2":"bar3";
-    }
-
-    if ( mesh_type::nDim == 3 )
-    {
-        if ( mesh_type::Shape == SHAPE_TETRA )
-        {
-            M_element_type = ( mesh_type::nOrder == 1 )?"tetra4":"tetra10";
-            M_face_type = ( mesh_type::nOrder == 1 )?"tria3":"tria6";
-        }
-
-        else if ( mesh_type::Shape == SHAPE_HEXA )
-        {
-            M_element_type = ( mesh_type::nOrder == 1 )?"hexa8":"hexa20";
-            M_face_type = ( mesh_type::nOrder == 1 )?"quad4":"quad8";
-        }
-    }
-
-
+    updateElementTypes( mesh_type::nOrder );
 
     M_nodesOrderingInElementToEnsight[ Simplex<1,2>::type() + "_1d_g2" ] = { 0,2,1 };
     M_nodesOrderingInElementToEnsight[ Simplex<2,2>::type() + "_2d_g2" ] = { 0,1,2,4,5,3 };
@@ -96,7 +61,6 @@ ExporterEnsightGold<MeshType,N>::init()
     M_nodesOrderingInElementToEnsight[ Hypercube<1,2>::type() + "_1d_g2" ] = { 0,2,1 };
     M_nodesOrderingInElementToEnsight[ Hypercube<2,2>::type() + "_2d_g2" ] = { 0,1,2,3,4,5,6,7 };
     M_nodesOrderingInElementToEnsight[ Hypercube<3,2>::type() + "_3d_g2" ] = { 0,1,2,3,4,5,6,7,8,9,10,11,17,12,16,18,13,19,14,15 };
-
 
     /* TODO Do a cleanup of previous stored files */
     /* to avoid conflicts */
@@ -114,8 +78,53 @@ ExporterEnsightGold<MeshType,N>::init()
 
 template<typename MeshType, int N>
 void
+ExporterEnsightGold<MeshType,N>::updateElementTypes( uint16_type order ) const
+{
+    // EnSight Gold has no cubic or higher-order cell types. For G>2,
+    // linearize visualization geometry to the cell corners; the simulation
+    // mesh and all exported coordinate/field samples remain unchanged.
+    bool const quadratic = order == 2;
+    /* define ensight named constant for the different faces/elements */
+    if ( mesh_type::nDim == 1 )
+        if ( mesh_type::Shape == SHAPE_LINE )
+        {
+            M_element_type = quadratic ? "bar3" : "bar2";
+            M_face_type = "point";
+        }
+
+    if ( mesh_type::nDim == 2 )
+    {
+        if ( mesh_type::Shape == SHAPE_TRIANGLE )
+            M_element_type = quadratic ? "tria6" : "tria3";
+
+        else if ( mesh_type::Shape == SHAPE_QUAD )
+            M_element_type = quadratic ? "quad8" : "quad4";
+
+        M_face_type = quadratic ? "bar3" : "bar2";
+    }
+
+    if ( mesh_type::nDim == 3 )
+    {
+        if ( mesh_type::Shape == SHAPE_TETRA )
+        {
+            M_element_type = quadratic ? "tetra10" : "tetra4";
+            M_face_type = quadratic ? "tria6" : "tria3";
+        }
+
+        else if ( mesh_type::Shape == SHAPE_HEXA )
+        {
+            M_element_type = quadratic ? "hexa20" : "hexa8";
+            M_face_type = quadratic ? "quad8" : "quad4";
+        }
+    }
+}
+
+template<typename MeshType, int N>
+void
 ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWriteOnDisk ) const
 {
+    // Resolve the writer plan before any geometry or field opens a file.
+    M_lastSavePhases = {};
     tic();
     resolveIOPolicy();
 
@@ -126,7 +135,7 @@ ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWr
             tic();
             int stepIndex = TS_INITIAL_INDEX;
             writeGeoFiles( __ts, __ts->mesh(), stepIndex, true );
-            toc("ExporterEnsightGold::save geo",Environment::logVerbosityLevel()>1);
+            M_lastSavePhases.geometry += toc( "ExporterEnsightGold::save geo", Environment::logVerbosityLevel() > 1 );
         }
         else
         {
@@ -137,28 +146,31 @@ ExporterEnsightGold<MeshType,N>::save( steps_write_on_disk_type const& stepsToWr
                 bool isFirstStep = ( stepIndex == __ts->firstActiveStep()->activeIndex() );
                 tic();
                 writeGeoFiles( __ts, mesh,stepIndex,isFirstStep );
-                toc("ExporterEnsightGold::save geo",Environment::logVerbosityLevel()>1);
+                M_lastSavePhases.geometry += toc( "ExporterEnsightGold::save geo", Environment::logVerbosityLevel() > 1 );
                 tic();
                 writeVariableFiles( __ts, __step );
-                toc("ExporterEnsightGold::save variables",Environment::logVerbosityLevel()>1);
+                M_lastSavePhases.fields += toc( "ExporterEnsightGold::save variables", Environment::logVerbosityLevel() > 1 );
             }
         }
         if ( this->hasStaticFields() && this->supportsNativeStaticFields() && !this->staticFieldsWritten() && M_cache_mp.count(__ts->name()) )
         {
+            tic();
             auto const& snapshot = this->staticFields();
             saveFields<true>( __ts, snapshot, true, "", true, snapshot->beginNodal(), snapshot->endNodal(), true );
             saveFields<false>( __ts, snapshot, true, "", true, snapshot->beginElement(), snapshot->endElement(), true );
             this->markStaticFieldsWritten();
+            M_lastSavePhases.fields += toc( "ExporterEnsightGold::save static variables", Environment::logVerbosityLevel() > 1 );
         }
     }
 
+    // Publish the case and server-of-servers descriptors after payload output.
     tic();
     writeCaseFile();
-    toc("ExporterEnsightGold::save case",Environment::logVerbosityLevel()>1);
+    M_lastSavePhases.metadata += toc( "ExporterEnsightGold::save case", Environment::logVerbosityLevel() > 1 );
 
     tic();
     writeSoSFile();
-    toc("ExporterEnsightGold::save sos",Environment::logVerbosityLevel()>1);
+    M_lastSavePhases.metadata += toc( "ExporterEnsightGold::save sos", Environment::logVerbosityLevel() > 1 );
 
     toc("ExporterEnsightGold::save", Environment::logVerbosityLevel() > 0 );
 }
@@ -497,7 +509,9 @@ template<typename MeshType, int N>
 void
 ExporterEnsightGold<MeshType,N>::writeGeoFiles( timeset_ptrtype __ts, mesh_ptrtype mesh, int timeIndex, bool isFirstStep ) const
 {
-    // prepare/update cache
+    updateElementTypes( mesh->order() );
+
+    // prepare/udate cache
     bool buildNewCache = true;
     auto itFindCache = M_cache_mp.find( __ts->name() );
     if ( itFindCache != M_cache_mp.end() )
@@ -576,9 +590,9 @@ ExporterEnsightGold<MeshType,N>::writeGeoFiles( timeset_ptrtype __ts, mesh_ptrty
     }
 
     if( M_mergeTimeSteps && !writeNewGeoFile )
-        openFile( this->worldComm().comm(), str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+        openFile( str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
     else
-        openFile( this->worldComm().comm(), str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+        openFile( str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
 
     //MPI_Info_free(&info);
     free(str);
@@ -1353,15 +1367,27 @@ ExporterEnsightGold<MeshType,N>::writeGeoMarkedElements( MPI_File fh, mesh_conti
         return int32_t(id)+1;
     };
 
-    uint16_type nPointsUsedInElt = mesh_type::element_type::numPoints;
-    if constexpr ( N == 1 )
+    uint16_type nPointsUsedInElt = mp.pointsPerElement();
+    if ( mesh->order() == 1 )
     {
         for ( std::size_t k=0;k<pointsIdsInElt_B.size();++k)
             pointsIdsInElt[k] = localPointId(pointsIdsInElt_B[k]);
     }
+    else if ( mesh->order() > 2 )
+    {
+        // Match the linear element type selected by updateElementTypes().
+        // Keep the numbering of all coordinates and nodal fields intact,
+        // but connect only corners for this visualization approximation.
+        nPointsUsedInElt = mesh_type::element_type::numVertices;
+        pointsIdsInElt.resize( std::size_t( mp.numberOfElement( part, currentPid ) ) * nPointsUsedInElt );
+        for ( std::size_t k = 0; k < mp.numberOfElement( part, currentPid ); ++k )
+            for ( uint16_type p = 0; p < nPointsUsedInElt; ++p )
+                pointsIdsInElt[k*nPointsUsedInElt+p] =
+                    localPointId( pointsIdsInElt_B[k*mp.pointsPerElement()+p] );
+    }
     else
     {
-        auto itFindOrdering = M_nodesOrderingInElementToEnsight.find( (boost::format("%1%_%2%d_g%3%") %mesh_type::shape_type::type() %mesh_type::shape_type::nDim %mesh_type::shape_type::nOrder ).str() );
+        auto itFindOrdering = M_nodesOrderingInElementToEnsight.find( (boost::format("%1%_%2%d_g%3%") %mesh_type::shape_type::type() %mesh_type::shape_type::nDim %mesh->order() ).str() );
         CHECK( itFindOrdering != M_nodesOrderingInElementToEnsight.end() ) << "not found an ordering";
         auto const& mappingWithThisKindOfElement = itFindOrdering->second;
         nPointsUsedInElt = mappingWithThisKindOfElement.size();
@@ -1369,7 +1395,7 @@ ExporterEnsightGold<MeshType,N>::writeGeoMarkedElements( MPI_File fh, mesh_conti
         for (std::size_t k=0;k<mp.numberOfElement(part,currentPid);++k)
             for (uint16_type p=0;p<nPointsUsedInElt;++p)
                 pointsIdsInElt[k*nPointsUsedInElt+mappingWithThisKindOfElement[p]]=
-                    localPointId(pointsIdsInElt_B[k*mesh_type::element_type::numPoints+p]);
+                    localPointId(pointsIdsInElt_B[k*mp.pointsPerElement()+p]);
     }
     localOffset = MPI_Offset(mp.startElementIds(part,currentPid))*nPointsUsedInElt*sizeOfInt32_t;
     writePayload(fh, posInFile+localOffset, pointsIdsInElt.data(), pointsIdsInElt.size(), MPI_INT32_T, &status );
@@ -1521,20 +1547,15 @@ ExporterEnsightGold<MeshType,N>::saveFields( timeset_ptrtype __ts, typename supe
         //init MPI_Info object fromhints defined as environment variables
         //MPI_Info info = initIoInfoFromEnvVars();
         if ( M_mergeTimeSteps && !writeNewFile )
-            openFile( this->worldComm().comm(), str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+            openFile( str, MPI_MODE_RDWR | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
         else
-            openFile( this->worldComm().comm(), str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL , &fh );
+            openFile( str, MPI_MODE_WRONLY | MPI_MODE_CREATE, MPI_INFO_NULL, &fh );
 
         //MPI_Info_free(&info);
         free(str);
 
         // INIT CURSOR IN FILE
         posInFile = 0;
-#if 0
-        // trunc the file ( not works always, some part are not good sometimes ??)
-        if ( writeNewFile )
-            MPI_File_set_size( fh, posInFile );
-#endif
         Feel::detail::FileIndex index( this->worldCommPtr() );
 
         if( M_mergeTimeSteps )
@@ -1756,7 +1777,9 @@ ExporterEnsightGold<MeshType,N>::saveFields( timeset_ptrtype __ts, typename supe
                         {
                             auto const& elt = unwrap_ref( *elt_it );
                             auto const& locglob_ind = d->localToGlobalIndices( elt.id() );
-                            const int np = N==1? elt.numVertices : elt.numPoints;
+                            const int np = __mesh->order() == 1
+                                               ? elt.numVertices
+                                               : elt.nPoints();
                             for ( uint16_type p = 0; p < np; ++p )
                             {
                                 index_type ptid = mp.pointIdToContiguous(part,elt.point( p ).id());
