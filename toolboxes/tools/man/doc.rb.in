@@ -1,60 +1,40 @@
-#!/usr/bin/ruby
+#!/usr/bin/env ruby
+# Run the configured doc.rb with --check to detect stale manuals without rewriting them.
 
+manual_dir = %q{@CMAKE_CURRENT_SOURCE_DIR@}
+manual_dir = __dir__ if manual_dir.start_with?('@') # Also allow ruby doc.rb.in --check in the source tree.
+ENV['BUNDLE_GEMFILE'] = File.join(manual_dir, 'Gemfile')
+require 'bundler/setup'
 require 'liquid'
 
-version_major="@FEELPP_VERSION_MAJOR@"
-version_minor="@FEELPP_VERSION_MINOR@"
-version_micro="@FEELPP_VERSION_MICRO@"
-version_extra="@FEELPP_VERSION_PRERELEASE@"
-version_string="@FEELPP_VERSION_STRING@"
-if version_extra.empty?
-  version_doc = "#{version_major}.#{version_minor}"
-else
-  version_doc = "latest"
-end
-version_min="v#{version_minor}"
+abort "Usage: ruby #{$PROGRAM_NAME} [--check]" unless ARGV.empty? || ARGV == ['--check']
+check = ARGV == ['--check']
+root = File.expand_path('../../..', manual_dir)
+template = Liquid::Template.parse(File.read(File.join(manual_dir, 'template.adoc')), error_mode: :strict)
 
-@template = Liquid::Template.parse(File.read(__dir__+"/template.adoc"))
+# Each configuration is relative to the toolbox's cases directory.
+examples = {
+  'coefficientformpdes' => ['bratu/square/bratu.cfg', 'the Bratu problem on a square'],
+  'electric' => ['ElectroMagnets/HL-31_H1/HL-31_H1.cfg', 'the HL-31 H1 electromagnet'],
+  'fluid' => ['TurekHron/cfd1.cfg', 'the steady Turek–Hron CFD1 benchmark'],
+  'fsi' => ['TurekHron/fsi1.cfg', 'the two-dimensional Turek–Hron FSI1 benchmark'],
+  'hdg_coupledpoisson' => ['coupledpoisson/1-linear/linear.cfg', 'the linear 3D–0D coupling example'],
+  'hdg_elasticity' => ['elasticity/quarterturn/quarterturn2D.cfg', 'the two-dimensional quarter-turn example'],
+  'hdg_poisson' => ['poisson/red/red.cfg', 'the Poisson example on the red domain'],
+  'heat' => ['Building/ThermalBridgesENISO10211/case2.cfg', 'case 2 of the EN ISO 10211 thermal bridge benchmark'],
+  'heatfluid' => ['NaturalConvection/cavity/2d_laminar.cfg', 'laminar natural convection in a two-dimensional cavity'],
+  'solid' => ['cantilever/cantilever.cfg', 'the cantilever beam example'],
+  'thermoelectric' => ['ElectroMagnets/HL-31_H1/HL-31_H1.cfg', 'the coupled HL-31 H1 electromagnet example']
+}
 
-toolboxes =
-  { 
-    "coefficientformpdes" => "coefficientformpdes",
-    "solid" => "solid",
-    "fluid" => "fluid",
-    "fsi" => "fsi",
-    "hdg_poisson" => "hdg",
-    "hdg_coupledpoisson" => "hdg",
-    "hdg_elasticity" => "hdg",
-    "heat" => "heat",
-    "heatfluid" => "heatfluid",
-    "electric" => "electric",
-    "thermoelectric" => "thermoelectric"}
-
-toolbox_default_cases={ 
-                        "coefficientformpdes" => "github:{path:toolboxes/coefficientformpdes/cases/bratu}",
-                        "solid" => "github:{path:toolboxes/solid/cases/cantilever}",
-                        "fluid" => "github:{path:toolboxes/fluid/cases/TurekHron}",
-                        "fsi" => "github:{path:toolboxes/fsi/cases/TurekHron}",
-                        "hdg_poisson" => "github:{path:toolboxes/hdg/cases/poisson/red}",
-                        "hdg_coupledpoisson" => "github:{path:toolboxes/hdg/cases/coupledpoisson/1-linear/}",
-                        "hdg_elasticity" => "github:{path:toolboxes/hdg/cases/elasticity/quarterturn}",
-                        "heat" => "github:{path:toolboxes/heat/cases/Building/ThermalBridgesENISO10211}",
-                        "electric" => "github:{path:toolboxes/electric/cases/ElectroMagnets/HL-31_H1}",
-                        "heatfluid" => "github:{path:toolboxes/heatfluid/cases/NaturalConvection/cavity}",
-                        "thermoelectric" => "github:{path:toolboxes/thermoelectric/cases/ElectroMagnets/HL-31_H1}" }
-
-
-toolbox_default_cli_cases={ "coefficientformpdes" => "",
-                            "solid" => "",
-                            "fluid" => "",
-                            "fsi" => "",
-                            "hdg_poisson" => "",
-                            "hdg_coupledpoisson" => "",
-                            "hdg_elasticity" => "",
-                            "heat" => "",
-                            "electric" => "",
-                            "heatfluid" => "",
-                            "thermoelectric" => "" }
+# These solvers require a matching source build. The other cases ship in feelpp-toolboxes-data.
+build_requirements = {
+  'fsi' => 'the two-dimensional FSI solver',
+  'hdg_poisson' => 'HDG',
+  'hdg_elasticity' => 'HDG',
+  'hdg_coupledpoisson' => 'HDG and FMI4CPP'
+}
+manuals = { 'coefficientformpdes' => 'cfpdes', 'solid' => 'csm', 'fluid' => 'cfd' }
 
 toolbox_desc={ "coefficientformpdes" => "Coefficient Form PDEs",
                "solid" => "solid mechanics",
@@ -68,26 +48,13 @@ toolbox_desc={ "coefficientformpdes" => "Coefficient Form PDEs",
                "heatfluid" => "heat and fluid",
                "thermoelectric" => "thermoelectric" }
 
-toolbox_docs =
-  { "coefficientformpdes" => "coefficientformpdes",
-    "solid" => "csm",
-    "fluid" => "cfd",
-    "fsi" => "fsi",
-    "hdg_poisson" => "",
-    "hdg_coupledpoisson" => "",
-    "hdg_elasticity" => "",
-    "heat" => "heat",
-    "heatfluid" => "heatfluid",
-    "electric" => "electric",
-    "thermoelectric" => "thermoelectric"}
-
 toolbox_default_option_values ={ "coefficientformpdes" => ["3","P1"],
                                  "solid" => ["3","P1"],
                                  "fluid" => ["3","P2P1G1"],
                                  "fsi" => ["3","P2P1"],
-                                 "hdg_poisson" => ["3"],
-                                 "hdg_coupledpoisson" => ["3"],
-                                 "hdg_elasticity" => ["3"],
+                                 "hdg_poisson" => ["3",""],
+                                 "hdg_coupledpoisson" => ["3",""],
+                                 "hdg_elasticity" => ["3",""],
                                  "heat" => ["3","P1"],
                                  "electric" => ["3","P1"],
                                  "heatfluid" => ["3","P1-P2P1"],
@@ -97,29 +64,47 @@ toolbox_possible_option_values ={ "coefficientformpdes" => ["2,3","P1,P2"],
                                   "solid" => ["2,3","P1,P2"],
                                   "fluid" => ["2,3","P2P1G1,P2P1G2"],
                                   "fsi" => ["2,3","P2P1"],
-                                  "hdg_poisson" => ["2,3"],
-                                  "hdg_coupledpoisson" => ["2,3"],
-                                  "hdg_elasticity" => ["2,3"],
+                                  "hdg_poisson" => ["2,3",""],
+                                  "hdg_coupledpoisson" => ["2,3",""],
+                                  "hdg_elasticity" => ["2,3",""],
                                   "heat" => ["2,3","P1,P2,P3"],
                                   "electric" => ["2,3","P1,P2,P3"],
                                   "heatfluid" => ["2,3","P1-P2P1"],
                                   "thermoelectric" => ["2,3","P1"] }
 
-toolboxes.each do |app, prefix|
-  puts ("toolbox #{app}: write #{prefix}/#{app}.adoc")
-  File.delete( "../../#{prefix}/feelpp_toolbox_#{app}.adoc" ) if File.exist?( "../../#{prefix}/feelpp_toolbox_#{app}.adoc" )
-  File.delete( "../../#{prefix}/#{app}.adoc" ) if File.exist?( "../../#{prefix}/#{app}.adoc" )
-  File.write("../../#{prefix}/#{app}.adoc", @template.render(
-               "version_min" => "#{version_min}",
-               "version_string" => "#{version_string}",
-               "version_doc" => "#{version_doc}",
-               "toolbox_app" => "feelpp_toolbox_#{app}",
-               "toolbox" => "#{app}",
-               "toolbox_desc" => toolbox_desc["#{app}"],
-               "toolbox_docs" => toolbox_docs["#{app}"],
-               "toolbox_default_case" => '"'+toolbox_default_cases["#{app}"]+'"',
-               "toolbox_default_cli" => toolbox_default_cli_cases["#{app}"],
-               "toolbox_default_option_values" => toolbox_default_option_values["#{app}"],
-               "toolbox_possible_option_values" => toolbox_possible_option_values["#{app}"],
-             ))
+stale = []
+toolbox_desc.each do |app, description|
+  directory = app.start_with?('hdg_') ? 'hdg' : app
+  config, caption = examples.fetch(app)
+  source = File.join('toolboxes', directory, 'cases', config)
+  abort "Missing example: #{source}" unless File.file?(File.join(root, source))
+
+  requirement = build_requirements[app]
+  program = "feelpp_toolbox_#{app}"
+  contents = template.render!({
+    'toolbox_app' => program,
+    'toolbox' => app,
+    'toolbox_desc' => description,
+    'toolbox_docs' => manuals.fetch(app, directory),
+    'toolbox_default_option_values' => toolbox_default_option_values.fetch(app),
+    'toolbox_possible_option_values' => toolbox_possible_option_values.fetch(app),
+    'program' => app == 'fsi' ? "#{program}_2d" : program,
+    'build_requirement' => requirement,
+    'caption' => caption,
+    'config' => requirement ? source : File.join('/usr/share/feelpp/data/testcases', source),
+    'case_directory' => File.dirname(source)
+  }, strict_variables: true, strict_filters: true)
+
+  relative = File.join('toolboxes', directory, "#{app}.adoc")
+  path = File.join(root, relative)
+  next if File.file?(path) && File.read(path) == contents
+
+  if check
+    stale << relative
+  else
+    puts "Generating #{relative}"
+    File.write(path, contents)
+  end
 end
+
+abort "Regenerate stale toolbox manuals with mantoolboxes:\n#{stale.join("\n")}" unless stale.empty?

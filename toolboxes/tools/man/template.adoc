@@ -3,7 +3,6 @@
 Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabannes <https://github.com/vincentchabannes[@vincentchabannes]>
 :manmanual: {{ toolbox_app }}
 :man-linkstyle: pass:[blue R < >]
-v{{ version_string }}: 
 
 
 == NAME
@@ -14,12 +13,14 @@ v{{ version_string }}:
 == SYNOPSIS
 
 ----
+{% if toolbox == 'fsi' %}{{ program }}
+{% else -%}
 {{ toolbox_app }} 
-  [--{{ toolbox}}.filename  <path to .json specification file>]
+{% endif %}  [--{{ toolbox }}.filename  <path to .json specification file>]
   [--config-file <path to .cfg file]
   [--case <directory to model case>] 
-  [--case.dim {{ toolbox_default_option_values[0] }}]
-  [--case.discretization {{ toolbox_default_option_values[1] }}]
+{% unless toolbox == 'fsi' %}  [--case.dim {{ toolbox_default_option_values[0] }}]
+{% endunless %}  [--case.discretization {{ toolbox_default_option_values[1] }}]
   [--{{ toolbox }}.ksp-monitor=<0,1>]
   [--{{ toolbox }}.ksp-view=<0,1>]
   [--{{ toolbox }}.ksp-type=<see below>]
@@ -31,6 +32,10 @@ v{{ version_string }}:
 
 == DESCRIPTION
 
+{% if toolbox == 'fsi' -%}
+Use `{{ toolbox_app }}_2d` for two-dimensional cases and `{{ toolbox_app }}_3d` for three-dimensional cases.
+
+{% endif -%}
 {{ toolbox_app }} is an application which can run {{ toolbox_desc }} model defined by a set of files : a geometry or mesh, a config file(`.cfg`) and  a model file(`.json`)
 
 The execution steps are as follows:
@@ -66,74 +71,40 @@ NOTE:: 0 as option value means that the option is not enabled, 1 means it is ena
 
 == EXAMPLES
 
-We are now using the `feelpp/feelpp-toolboxes:latest` docker images as described in link:http://docs.feelpp.org/user/{{ version_string }}/install/containers/#_docker[] to demonstrate {{ toolbox_app }} usage.
-
+To choose a package or a container, see the https://docs.feelpp.org/user/latest/install/get.html[{feelpp} installation guide].
+{% if build_requirement -%}
+Use a build with {{ build_requirement }} enabled.
+Run the command from the root of the matching {feelpp} source tree with the solver on your `PATH`.
+{% if toolbox == 'hdg_coupledpoisson' -%}
+Place the generated `test3d0d_linear.fmu` in `{{ case_directory }}/test3d0d_linear/`, as specified in `linear.json`.
+{% endif -%}
+{% else -%}
+For the packaged example, install `feelpp-toolboxes-{{ toolbox }}` and `feelpp-toolboxes-data`.
+{% endif %}
+.Run {{ caption }}
 [source,shell]
-.Starting the docker `feelpp/feelpp-toolboxes:latest`
 ----
-docker run --rm -ti -v $HOME/feel:/feel ghcr.io/feelpp/feelpp-toolboxes:v{{ version_string }} 
-----
-
-[source,shell]
-.Explanations about the command line
-----
-docker run <1>
---rm <2>
--ti <3>
--v $HOME/feel:/feel <4>
-feelpp/feelpp-toolboxes <5>
-----
-<1> run docker executable
-<2> remove container from docker once execution is done
-<3> run in interactive mode and enter the docker container
-<4> mount `$HOME/feel` on host to `/feel/` in docker: the results will be exported there
-<5> the docker container to execute, by default it uses the `latest` tag
-
-
-.Example of a command line to execute {{ toolbox_app }}
-----
-mpirun --bind-to core -np 10 {{ toolbox_app }} --case {{ toolbox_default_case }}
+{{ program }} \
+  --config-file {{ config }}
 ----
 
-.Explanation of the command line to execute {{ toolbox_app }}
-----
-mpirun --bind-to core <1>
-  -np 10 <2>
- {{ toolbox_appp }} <3>
-  --case {{ toolbox_default_case }} <4>
-----
-<1> execute in parallel using MPI with processes bound to cores
-<2> execute in parallel usisng 10 processes
-<3> the name of the toolbox application
-<4> case directory containing the model files (geometry, config and json). This case file is available remotely on github.
-
-Other test cases can be found
-
-- locally in /usr/share/feelpp/data/testcases/toolboxes/{{ toolbox }}.
-- on-line http://docs.feelpp.org/cases/{{ version_doc }}/{{ toolbox_docs }}/README
-
+Keep the configuration file together with the model and mesh files referenced by the example.
 
 == RESOURCES
 
-{feelpp} Docs::
-http://docs.feelpp.org/toolboxes/{{ version_doc }}/
+{feelpp} Toolbox manual::
+https://docs.feelpp.org/toolboxes/latest/{{ toolbox_docs }}/index.html
 
-{feelpp} Cases for {{ toolbox_app }}::
-http://docs.feelpp.org/cases/{{ version_doc }}/{{ toolbox_docs }}/README
-
-{feelpp} Toolbox Docs for {{ toolbox_app }}::
-http://docs.feelpp.org/toolboxes/{{ version_doc }}/{{ toolbox_docs }}/
+Example files::
+https://github.com/feelpp/feelpp/tree/develop/{{ case_directory }}
 
 == SEE ALSO
 
-{feelpp} Mesh Partitioner::
-Mesh partitioner for {feelpp} Toolboxes
-http://docs.feelpp.org/user/{{ version_doc }}/using/mesh_partitioner/
+Mesh partitioner::
+https://docs.feelpp.org/user/latest/using/tools/mesh_partitioner.html
 
-
-{feelpp} Remote Tool::
-Access remote data(model cases, meshes) on Github and Girder in {feelpp} applications.
-http://docs.feelpp.org/user/{{ version_doc }}/using/remotedata/
+Remote data::
+https://docs.feelpp.org/user/latest/using/tools/remotedata.html
 
 
 == COPYING
