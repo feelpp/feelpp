@@ -1,1 +1,1 @@
-"""Feel++ simulation orchestration scaffolding."""
+"""Run examples distributed with Feel++."""
