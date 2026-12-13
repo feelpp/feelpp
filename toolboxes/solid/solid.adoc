@@ -3,7 +3,6 @@
 Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabannes <https://github.com/vincentchabannes[@vincentchabannes]>
 :manmanual: feelpp_toolbox_solid
 :man-linkstyle: pass:[blue R < >]
-v0.110.0-rc.5: 
 
 
 == NAME
@@ -66,74 +65,33 @@ NOTE:: 0 as option value means that the option is not enabled, 1 means it is ena
 
 == EXAMPLES
 
-We are now using the `feelpp/feelpp-toolboxes:latest` docker images as described in link:http://docs.feelpp.org/user/0.110.0-rc.5/install/containers/#_docker[] to demonstrate feelpp_toolbox_solid usage.
+To choose a package or a container, see the https://docs.feelpp.org/user/latest/install/get.html[{feelpp} installation guide].
+For the packaged example, install `feelpp-toolboxes-solid` and `feelpp-toolboxes-data`.
 
+.Run the cantilever beam example
 [source,shell]
-.Starting the docker `feelpp/feelpp-toolboxes:latest`
 ----
-docker run --rm -ti -v $HOME/feel:/feel ghcr.io/feelpp/feelpp-toolboxes:v0.110.0-rc.5 
-----
-
-[source,shell]
-.Explanations about the command line
-----
-docker run <1>
---rm <2>
--ti <3>
--v $HOME/feel:/feel <4>
-feelpp/feelpp-toolboxes <5>
-----
-<1> run docker executable
-<2> remove container from docker once execution is done
-<3> run in interactive mode and enter the docker container
-<4> mount `$HOME/feel` on host to `/feel/` in docker: the results will be exported there
-<5> the docker container to execute, by default it uses the `latest` tag
-
-
-.Example of a command line to execute feelpp_toolbox_solid
-----
-mpirun --bind-to core -np 10 feelpp_toolbox_solid --case "github:{path:toolboxes/solid/cases/cantilever}"
+feelpp_toolbox_solid \
+  --config-file /usr/share/feelpp/data/testcases/toolboxes/solid/cases/cantilever/cantilever.cfg
 ----
 
-.Explanation of the command line to execute feelpp_toolbox_solid
-----
-mpirun --bind-to core <1>
-  -np 10 <2>
-  <3>
-  --case "github:{path:toolboxes/solid/cases/cantilever}" <4>
-----
-<1> execute in parallel using MPI with processes bound to cores
-<2> execute in parallel usisng 10 processes
-<3> the name of the toolbox application
-<4> case directory containing the model files (geometry, config and json). This case file is available remotely on github.
-
-Other test cases can be found
-
-- locally in /usr/share/feelpp/data/testcases/toolboxes/solid.
-- on-line http://docs.feelpp.org/cases/latest/csm/README
-
+Keep the configuration file together with the model and mesh files referenced by the example.
 
 == RESOURCES
 
-{feelpp} Docs::
-http://docs.feelpp.org/toolboxes/latest/
+{feelpp} Toolbox manual::
+https://docs.feelpp.org/toolboxes/latest/csm/index.html
 
-{feelpp} Cases for feelpp_toolbox_solid::
-http://docs.feelpp.org/cases/latest/csm/README
-
-{feelpp} Toolbox Docs for feelpp_toolbox_solid::
-http://docs.feelpp.org/toolboxes/latest/csm/
+Example files::
+https://github.com/feelpp/feelpp/tree/develop/toolboxes/solid/cases/cantilever
 
 == SEE ALSO
 
-{feelpp} Mesh Partitioner::
-Mesh partitioner for {feelpp} Toolboxes
-http://docs.feelpp.org/user/latest/using/mesh_partitioner/
+Mesh partitioner::
+https://docs.feelpp.org/user/latest/using/tools/mesh_partitioner.html
 
-
-{feelpp} Remote Tool::
-Access remote data(model cases, meshes) on Github and Girder in {feelpp} applications.
-http://docs.feelpp.org/user/latest/using/remotedata/
+Remote data::
+https://docs.feelpp.org/user/latest/using/tools/remotedata.html
 
 
 == COPYING

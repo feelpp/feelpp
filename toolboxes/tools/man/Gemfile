@@ -1,3 +1,4 @@
 source 'https://rubygems.org'
 
 gem 'liquid', '~> 5.4'
+gem 'base64'
