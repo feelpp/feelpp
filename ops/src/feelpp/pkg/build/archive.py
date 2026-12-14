@@ -1,3 +1,5 @@
+"""Prepare Debian component archives and share the CMake dist invocation."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -7,7 +9,28 @@ from ..shell import run
 
 
 def _component_preset(component: str) -> str:
-    return component[len("feelpp-") :] if component.startswith("feelpp-") else component
+    """Map a package such as ``feelpp-toolboxes`` to its CMake preset ``toolboxes``."""
+    return component.removeprefix("feelpp-")
+
+
+def _run_dist(
+    build_args: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str] | None = None,
+    dry_run: bool = False,
+) -> None:
+    """Run the dist target in a build directory or with a named preset.
+
+    Pass the directory or the ``--preset`` pair in ``build_args``. CMake runs
+    in ``cwd`` with the supplied environment. A dry run only prints the command.
+    """
+    run(
+        ["cmake", "--build", *build_args, "-t", "dist"],
+        cwd=cwd,
+        env=env,
+        dry_run=dry_run,
+    )
 
 
 def _build_source_archive(
@@ -17,6 +40,12 @@ def _build_source_archive(
     build_env: dict[str, str] | None = None,
     dry_run: bool = False,
 ) -> Path:
+    """Configure a Debian component and return its last archive in lexical order.
+
+    Both CMake commands use the same build environment. If the preset's build
+    directory has no matching archive, a dry run returns a placeholder path
+    and a real build raises ``FileNotFoundError``.
+    """
     preset = _component_preset(component)
     configure_command = [
         "cmake",
@@ -43,8 +72,8 @@ def _build_source_archive(
         env=build_env,
         dry_run=dry_run,
     )
-    run(
-        ["cmake", "--build", "--preset", preset, "-t", "dist"],
+    _run_dist(
+        ["--preset", preset],
         cwd=context.repo_root,
         env=build_env,
         dry_run=dry_run,
