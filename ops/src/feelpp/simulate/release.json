@@ -10,15 +10,15 @@
       "version": "24.04",
       "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
       "docker": "noble-v0.112.0",
-      "digest": "sha256:9c1b0ca94ced40aa2e6f12b15b0dc6f2e8d0d25b7bcaa745b73a40dae9ff39ad",
-      "bytes": 2798794994,
+      "digest": "sha256:72273ed482e3fa5fd02b943fd42812db63b8f763687b0c4265f0e80326a08015",
+      "bytes": 2809452143,
       "scope": "distribution",
       "apt": "http://apt.feelpp.org/ubuntu/noble",
       "package": "0.112.0-1",
       "sif": "feelpp-noble-v0.112.0.sif",
       "sif_tag": "noble-v0.112.0-sif",
-      "sif_sha256": "62763387411f0c855c86d9c10ce827b1ad7fee1ff42d5788127a244b8ba7ff19",
-      "sif_bytes": 2811957248
+      "sif_sha256": "3a7ea36bdf82c904b6dcc4e856a0db951c73c01d7057b6975eba089ad6f3e7d2",
+      "sif_bytes": 2813968384
     },
     "resolute": {
       "target": "ubuntu:resolute",
