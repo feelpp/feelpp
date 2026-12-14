@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "feelpp-cli"
+version = "0.1.0"
+description = "Run Feel++ examples with native packages, Docker, Apptainer or Slurm"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+authors = [
+    { name = "Christophe Prud'homme", email = "christophe.prudhomme@feelpp.org" },
+    { name = "Feel++ Consortium" },
+]
+license = "LGPL-3.0-or-later"
+license-files = ["LICENSE"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.urls]
+Documentation = "https://docs.feelpp.org/"
+Repository = "https://github.com/feelpp/feelpp"
+Issues = "https://github.com/feelpp/feelpp/issues"
+
+[project.scripts]
+fpp = "feelpp.simulate.cli:main"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.package-data]
+"feelpp.simulate" = ["release.json"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["feelpp.simulate"]
+namespaces = true

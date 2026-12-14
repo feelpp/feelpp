@@ -1,18 +1,24 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
 
 from feelpp.ops.common import (
-    PREFERRED_DEV_CLI_NAME,
     LEGACY_PACKAGE_CLI_NAMES,
     LEGACY_VERSION_CLI_NAMES,
     PACKAGE_CLI_ALIAS_COMMANDS,
+    PREFERRED_DEV_CLI_NAME,
     PREFERRED_PACKAGE_CLI_NAME,
     PREFERRED_VERSION_CLI_NAME,
 )
 from feelpp.ops.dev.cli import build_parser as build_dev_parser
-from feelpp.pkg.cli import build_parser
 from feelpp.ops.version.cli import build_parser as build_version_parser
+from feelpp.pkg.cli import build_parser
 
 
 def test_pkg_cli_uses_shared_preferred_name() -> None:
@@ -54,6 +60,15 @@ def test_pkg_backend_subpackages_are_importable() -> None:
     assert core_module.__name__ == "feelpp.pkg.core"
 
 
-def test_simulate_namespace_is_importable() -> None:
-    module = importlib.import_module("feelpp.simulate")
-    assert module.__name__ == "feelpp.simulate"
+def test_launcher_and_maintenance_commands_are_separate() -> None:
+    """Installing maintenance tools must leave the standalone fpp command alone."""
+    root = Path(__file__).resolve().parents[2]
+    with (root / "pyproject.toml").open("rb") as stream:
+        ops = tomllib.load(stream)["project"]
+    with (root / "cli" / "pyproject.toml").open("rb") as stream:
+        launcher = tomllib.load(stream)["project"]
+
+    assert launcher["name"] == "feelpp-cli"
+    assert not launcher.get("dependencies")
+    assert launcher["scripts"] == {"fpp": "feelpp.simulate.cli:main"}
+    assert "fpp" not in ops["scripts"]
