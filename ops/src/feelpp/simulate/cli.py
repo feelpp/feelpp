@@ -287,9 +287,10 @@ def commands(
     profile = data["profiles"][name]
     if runtime == "native":
         packages = [f"{pkg}={profile['package']}" for pkg in example["packages"]]
+        options = example.get("native_options", {}).get(name, [])
         return (
             ["sudo", "apt", "install", *packages],
-            ["/usr/bin/" + example["program"], *args, str(output)],
+            ["/usr/bin/" + example["program"], *options, *args, str(output)],
         )
     if any(c in str(output) for c in ",:\n"):
         raise ValueError("Use a folder without commas, colons or newlines for container runs.")

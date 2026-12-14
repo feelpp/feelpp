@@ -74,7 +74,9 @@ def test_dry_run(
     profile = cli.catalog()["profiles"][name]
     launch = shlex.split(text.splitlines()[-1])
     example = cli.catalog()["examples"]["solid cantilever"]
-    assert Path(launch[-5]).name == "feelpp_toolbox_solid"
+    solver = next(i for i, arg in enumerate(launch) if Path(arg).name == "feelpp_toolbox_solid")
+    expected = ["--solid.pc-type=lu"] if runtime == "native" and name == "noble" else []
+    assert launch[solver + 1 : -4] == expected
     assert launch[-4:-1] == ["--config-file", example["config"], "--directory"]
     if runtime == "native":
         assert launch[-1] == str(isolated / DEFAULT)
@@ -87,6 +89,41 @@ def test_dry_run(
         assert "oras://" in text and profile["sif_tag"] in text
     else:
         assert "feelpp-toolboxes-data=" + profile["package"] in text
+
+
+@pytest.mark.parametrize("client", ["srun", "sbatch"])
+def test_packaged_noble_cantilever_uses_lu(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, client: str
+) -> None:
+    """Keep the packaged solver override in both the direct and batch Slurm commands."""
+    data = cli.catalog()
+    cfg = isolated / "cantilever.cfg"
+    cfg.write_text("directory=toolboxes/solid/cantilever\n", encoding="utf-8")
+    data["examples"]["solid cantilever"]["config"] = str(cfg)
+    monkeypatch.setattr(cli, "catalog", lambda: data)
+    monkeypatch.setattr(cli, "_host_profile", lambda: "noble")
+    monkeypatch.setattr(cli, "_native_ready", lambda *args: True)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name if name == client else None)
+    destination = isolated / "custom output" if client == "sbatch" else isolated / DEFAULT
+    options = ["--output", str(destination)] if client == "sbatch" else []
+
+    with mock.patch.object(subprocess, "run") as process:
+        process.return_value.returncode = 0
+        assert cli.main([*RUN, "--slurm", client, *options]) == 0
+        process.assert_called_once()
+        command = process.call_args.args[0]
+
+    assert command[0] == client
+    assert f"--chdir={destination}" in command
+    solver = shlex.split(command[-1])[1:] if client == "sbatch" else command[4:]
+    assert solver == [
+        "/usr/bin/feelpp_toolbox_solid",
+        "--solid.pc-type=lu",
+        "--config-file",
+        str(cfg),
+        "--directory",
+        str(destination),
+    ]
 
 
 def test_ready_native_precedes_containers(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -81,6 +81,9 @@
       "program": "feelpp_toolbox_solid",
       "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/cantilever/cantilever.cfg",
       "directory": "toolboxes/solid/cantilever",
+      "native_options": {
+        "noble": ["--solid.pc-type=lu"]
+      },
       "packages": [
         "feelpp-toolboxes-solid",
         "feelpp-toolboxes-data"

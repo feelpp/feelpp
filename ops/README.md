@@ -98,6 +98,11 @@ fpp run solid cantilever --output ./another-run
 This writes directly under `./another-run/`, including the usual `np_1/`
 subdirectory. The launcher creates missing parents and refuses an existing
 case directory, even an empty one. Native execution reads the installed CFG.
+For the native Ubuntu 24.04 packages in this release, the cantilever example
+uses `--solid.pc-type=lu`. The GAMG preconditioner in the shipped CFG can
+fail before the first iteration. The launcher leaves the installed CFG intact.
+This override applies only to the packaged native solver on that profile.
+
 For containers and previews without native packages, the catalog records the
 same CFG directory. The host case directory is mounted at `/results`.
 Only the solver receives `--directory`, with the absolute case path on the
