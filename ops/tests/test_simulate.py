@@ -106,16 +106,71 @@ def test_ready_native_precedes_containers(isolated: Path, monkeypatch: pytest.Mo
         assert process.call_args.args[0][-1] == str(isolated / "feelppdb/my/beam")
 
 
-def test_no_implicit_download_or_overwrite(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def uncached_docker(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Provide a working Docker engine without a matching image."""
+    monkeypatch.setattr(cli.shutil, "which", {"docker": "/usr/bin/docker"}.get)
+    monkeypatch.setattr(cli, "_probe", lambda args: "running" if args[1] == "info" else "")
+    return isolated
+
+
+def test_offline_docker_fallback(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Choose Apptainer when Docker is installed but its daemon cannot be reached."""
+    tools = {"docker": "/usr/bin/docker", "apptainer": "/usr/bin/apptainer"}
+    monkeypatch.setattr(cli.shutil, "which", tools.get)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
+    with mock.patch.object(subprocess, "run") as process:
+        assert cli.main(["info"]) == 0
+        assert "engine unavailable" in capsys.readouterr().out
+        assert cli.main([*RUN, "--dry-run"]) == 0
+        preview = capsys.readouterr().out.splitlines()
+        assert preview[0].startswith("apptainer pull ")
+        assert preview[-1].startswith("apptainer exec ")
+        assert cli.main(RUN) == 2
+        assert capsys.readouterr().out.splitlines()[-1] == preview[0]
+        process.assert_not_called()
+    assert not (isolated / DEFAULT).exists()
+
+
+@pytest.mark.parametrize("options", [[], ["--runtime", "docker"]])
+def test_offline_docker_never_prompts(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    options: list[str],
+) -> None:
+    """An unavailable engine permits explicit previews but cannot pull or reserve output."""
+    monkeypatch.setattr(cli.shutil, "which", {"docker": "/usr/bin/docker"}.get)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    with (
+        mock.patch("builtins.input", return_value="no") as prompt,
+        mock.patch.object(subprocess, "run") as process,
+    ):
+        assert cli.main([*RUN, "--runtime", "docker", "--dry-run"]) == 0
+        assert "docker run " in capsys.readouterr().out
+        with pytest.raises(SystemExit) as exc:
+            cli.main([*RUN, *options])
+        assert exc.value.code == 2
+        error = capsys.readouterr()
+        assert "Docker engine" in error.err and "download" not in error.out
+        prompt.assert_not_called()
+        process.assert_not_called()
+    assert not (isolated / DEFAULT).exists()
+
+
+def test_no_implicit_download_or_overwrite(
+    uncached_docker: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Declining setup and existing results must both prevent a launch."""
-    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: False)
     with mock.patch.object(subprocess, "run") as process:
         assert cli.main(RUN) == 2
         monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
         monkeypatch.setattr("builtins.input", lambda question: "no")
         assert cli.main(RUN) == 2
-        existing = isolated / DEFAULT
+        existing = uncached_docker / DEFAULT
         existing.mkdir(parents=True)
         (existing / "result").write_text("keep")
         with pytest.raises(SystemExit):
@@ -154,10 +209,9 @@ def test_verbose_launch(
 
 
 def test_verbose_download(
-    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    uncached_docker: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Show the pull only after consent, followed by the real container command."""
-    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     with (
         mock.patch("builtins.input", side_effect=["n", "y"]),
@@ -367,10 +421,11 @@ def test_unsupported_host(
 
 
 @pytest.mark.parametrize("override", [False, True])
-def test_concurrent_writer(isolated: Path, monkeypatch: pytest.MonkeyPatch, override: bool) -> None:
+def test_concurrent_writer(
+    uncached_docker: Path, monkeypatch: pytest.MonkeyPatch, override: bool
+) -> None:
     """A writer appearing during the pull wins the directory and prevents docker run."""
-    output = isolated / ("other run" if override else DEFAULT)
-    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    output = uncached_docker / ("other run" if override else DEFAULT)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr("builtins.input", lambda question: "yes")
 

@@ -128,6 +128,17 @@ def _local_sif(data: Record, profiles: list[str]) -> str | None:
     return None
 
 
+def _docker_status(data: Record, profiles: list[str]) -> tuple[bool, str | None]:
+    """Return engine availability and the first cached release profile, if any."""
+    if not _probe(["docker", "info", "--format", "{{.ServerVersion}}"]):
+        return False, None
+    for name in profiles:
+        image = data["registry"] + "@" + data["profiles"][name]["digest"]
+        if _probe(["docker", "image", "inspect", "--format", "{{.Id}}", image]):
+            return True, name
+    return True, None
+
+
 def select(
     data: Record,
     example: Record,
@@ -192,16 +203,17 @@ def select(
         except (OSError, ValueError) as error:
             invalid_sif = error
 
-    if not slurm and runtime in (None, "docker") and shutil.which("docker"):
-        for name in profiles:
-            image = data["registry"] + "@" + data["profiles"][name]["digest"]
-            if _probe(["docker", "image", "inspect", "--format", "{{.Id}}", image]):
-                return "docker", name, True
+    docker_client = not slurm and runtime in (None, "docker") and shutil.which("docker") is not None
+    docker_running = False
+    if docker_client:
+        docker_running, cached = _docker_status(data, profiles)
+        if cached:
+            return "docker", cached, True
     if invalid_sif:
         raise invalid_sif
 
     if not runtime:
-        if not slurm and shutil.which("docker"):
+        if docker_running:
             runtime = "docker"
         elif shutil.which("apptainer"):
             runtime = "apptainer"
@@ -211,10 +223,12 @@ def select(
             runtime = "apptainer"
         elif slurm:
             raise ValueError("Load native Feel++ or Apptainer for Slurm. Check 'fpp info'.")
-        elif dry_run:
+        elif dry_run or docker_client:
             runtime = "docker"
         else:
             raise ValueError("Install Docker or Apptainer, or use supported Ubuntu or Debian.")
+    if runtime == "docker" and docker_client and not docker_running and not dry_run:
+        raise ValueError("Cannot reach the Docker engine. Check 'fpp info' and start Docker.")
     return runtime, host if host in profiles else profiles[0], False
 
 
@@ -359,9 +373,9 @@ def _info(data: Record) -> None:
 
         docker = "not found"
         if shutil.which("docker"):
-            if _probe(["docker", "info", "--format", "{{.ServerVersion}}"]):
-                _, name, ready = select(data, example, "docker", None)
-                docker = f"ready ({name} cached)" if ready else "running, image download needed"
+            running, cached = _docker_status(data, example["profiles"])
+            if running:
+                docker = f"ready ({cached} cached)" if cached else "running, image download needed"
             else:
                 docker = "client found, engine unavailable"
         print(f"  Docker      {docker}")

@@ -37,33 +37,50 @@ Planned later namespaces:
 
 - `feelpp.dataset`
 
-Bootstrap:
-
-```bash
-python3 -m venv .venv-ops
-. .venv-ops/bin/activate
-pip install -e ops
-fpp-pkg --help
-fpp-version --help
-```
-
 ## Run a first simulation
 
-On Linux x86-64, use Python 3.10 or later with venv support. From the root of
-this Feel++ checkout, install the launcher in an isolated environment.
+On Linux x86-64, use Python 3.10 or later. From the root of this Feel++
+checkout, install the launcher once with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+This installs the commands provided by `feelpp-ops` in an isolated environment.
 
 ```bash
-python3 -m venv .venv-ops
-. .venv-ops/bin/activate
-python -m pip install ./ops
-fpp info
+uv tool install ./ops
 fpp list
 ```
+
+If your shell cannot find `fpp`, check that the directory printed by
+`uv tool dir --bin` is on your `PATH`. To try the launcher from this checkout
+without installing a persistent command, run `uvx --from ./ops fpp info`.
+
+<details>
+<summary>Install with pipx or pip instead</summary>
+
+Choose one installer. With pipx, run
+
+```bash
+pipx install ./ops
+fpp list
+```
+
+With pip, use a dedicated virtual environment. Repeat the activation command
+in each new shell before using `fpp`.
+
+```bash
+python3 -m venv "$HOME/.venvs/feelpp-ops"
+. "$HOME/.venvs/feelpp-ops/bin/activate"
+python -m pip install ./ops
+fpp list
+```
+
+</details>
 
 Open a working directory and run the Solid cantilever example. The launcher
 uses the installed [APT packages](https://docs.feelpp.org/user/latest/install/get.html#apt),
 a verified Apptainer SIF in the current directory or a cached Docker image,
 in that order. Install at least one of these runtimes first.
+If the Docker client cannot reach its engine, automatic selection can use
+Apptainer instead. Run `fpp info` to check availability. An explicit
+`--runtime docker --dry-run` still shows the command with Docker stopped.
 
 ```bash
 fpp run solid cantilever
@@ -152,10 +169,16 @@ a profile after checking its executable and case files there.
 
 ## Development
 
-Run the `ops` test suite with `pytest`:
+For an editable install with test dependencies, start at the repository root
+and use a fresh development environment.
 
 ```bash
-pytest -q ops/tests
+uv venv .venv-ops
+uv pip install --python .venv-ops/bin/python -e 'ops[test]'
+. .venv-ops/bin/activate
+fpp-pkg --help
+fpp-version --help
+python -m pytest -q ops/tests
 ```
 
 `fpp-version` uses the repository root [`feelpp.version.cmake`](../feelpp.version.cmake)
