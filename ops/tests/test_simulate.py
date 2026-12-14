@@ -104,7 +104,7 @@ def test_packaged_noble_cantilever_uses_lu(
     monkeypatch.setattr(cli, "_host_profile", lambda: "noble")
     monkeypatch.setattr(cli, "_native_ready", lambda *args: True)
     monkeypatch.setattr(cli.shutil, "which", lambda name: name if name == client else None)
-    destination = isolated / "custom output" if client == "sbatch" else isolated / DEFAULT
+    destination = isolated / "another-run" if client == "sbatch" else isolated / DEFAULT
     options = ["--output", str(destination)] if client == "sbatch" else []
 
     with mock.patch.object(subprocess, "run") as process:
@@ -115,7 +115,7 @@ def test_packaged_noble_cantilever_uses_lu(
 
     assert command[0] == client
     assert f"--chdir={destination}" in command
-    solver = shlex.split(command[-1])[1:] if client == "sbatch" else command[4:]
+    solver = shlex.split(command[-1])[4:] if client == "sbatch" else command[4:]
     assert solver == [
         "/usr/bin/feelpp_toolbox_solid",
         "--solid.pc-type=lu",
@@ -124,6 +124,23 @@ def test_packaged_noble_cantilever_uses_lu(
         "--directory",
         str(destination),
     ]
+
+
+@pytest.mark.parametrize("folder", ["custom results", "parent dir/beam", "beam's", "beam$1"])
+def test_native_output_checked_before_submission(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """Reject paths the native expression compiler cannot read before reserving a case."""
+    monkeypatch.setattr(cli, "select", lambda *a, **kw: ("native", "noble", True))
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    with mock.patch.object(subprocess, "run") as process:
+        for mode in ([], ["--slurm", "sbatch"], ["--dry-run"]):
+            with pytest.raises(SystemExit) as exc:
+                cli.main([*RUN, "--output", folder, *mode])
+            assert exc.value.code == 2
+            assert "--output" in capsys.readouterr().err
+        process.assert_not_called()
+    assert not (isolated / folder).exists()
 
 
 def test_ready_native_precedes_containers(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -225,7 +242,8 @@ def test_verbose_launch(
 ) -> None:
     """Trace the exact launch arguments before running, even with shell metacharacters."""
     monkeypatch.setattr(cli, "select", lambda *a, **kw: (runtime, "noble", True))
-    args = [*RUN, "--output", "beam's results $1"]
+    output = "beam-1" if runtime == "native" else "beam's results $1"
+    args = [*RUN, "--output", output]
 
     def launch(command: list[str], check: bool) -> subprocess.CompletedProcess[bytes]:
         assert not check
@@ -375,8 +393,10 @@ def test_slurm_launch(
     ]
     launch = command[7:]
     if client == "sbatch":
-        assert launch[0] == "--wrap" and launch[1].startswith("exec ")
-        launch = shlex.split(launch[1])[1:]
+        assert launch[0] == "--wrap"
+        step = shlex.split(launch[1])
+        assert step[:4] == ["exec", "srun", "--nodes=1", "--ntasks=1"]
+        launch = step[4:]
     if runtime == "native":
         assert launch == [str(binary), "--config-file", str(cfg), "--directory", str(output)]
     else:
@@ -434,7 +454,7 @@ def test_output_replaces_case_path(
     isolated: Path, runtime: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A custom output is the final case directory in all runtimes."""
-    custom = isolated / "another run"
+    custom = isolated / ("another-run" if runtime == "native" else "another run")
     args = [*RUN, "--runtime", runtime, "--profile", "noble", "--dry-run"]
     assert cli.main([*args, "--output", custom.name]) == 0
     launch = shlex.split(capsys.readouterr().out.splitlines()[-1])

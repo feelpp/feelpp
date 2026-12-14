@@ -282,6 +282,13 @@ def commands(
 
     """
     args = ["--config-file", example["config"], "--directory"]
+    # The native expression compiler passes the case path through a shell.
+    # Container solvers always see /results, regardless of the host path.
+    if runtime == "native" and not all(c.isalnum() or c in "/._+-@%:,=" for c in str(output)):
+        raise ValueError(
+            "The native expression compiler needs a path without spaces or shell characters. "
+            "Use --output with a simple path such as /work/user/beam-1."
+        )
     if name == "module":
         return [], [example["program"], *args, str(output)]
     profile = data["profiles"][name]

@@ -70,6 +70,10 @@ fpp run solid cantilever --output ./another-run
 This writes directly under `./another-run/`, including the usual `np_1/`
 subdirectory. The launcher creates missing parents and refuses an existing
 case directory, even an empty one. Native execution reads the installed CFG.
+For native runs, choose a path without spaces or shell characters, including
+its parent directories. The native expression compiler needs a simple path.
+The launcher checks it before creating the directory or submitting a job.
+
 For the native Ubuntu 24.04 packages in this release, the cantilever example
 uses `--solid.pc-type=lu`. The GAMG preconditioner in the shipped CFG can
 fail before the first iteration. The launcher leaves the installed CFG intact.
@@ -92,8 +96,8 @@ fpp run solid cantilever --verbose --output ./beam
 ```
 
 The launcher prints each confirmed image pull and the solver or container
-command to standard error just before execution. Paths with spaces are quoted
-for a POSIX shell. With `--dry-run`, only the preview is printed.
+command to standard error just before execution. Container runs can use host
+paths with spaces. With `--dry-run`, only the preview is printed.
 
 Override detection with `--runtime native`,
 `--runtime docker` or `--runtime apptainer`. This example supports
@@ -129,7 +133,8 @@ fpp run solid cantilever --runtime apptainer --slurm sbatch --dry-run
 
 Remove `--dry-run` to proceed. `--slurm` uses [srun](https://slurm.schedmd.com/srun.html)
 and waits for the task. `--slurm sbatch` submits a [batch job](https://slurm.schedmd.com/sbatch.html)
-and returns the submission status. Check the job output in the case directory
+and returns the submission status. The batch job uses `srun` on the compute
+node to start the solver or Apptainer. Check the job output in the case directory
 (`slurm-<job-id>.out` by default) for completion. Both modes request one task
 on one node. Set `--partition`, `--account` or `--time` if required by the site.
 Automatic selection under Slurm considers packaged native builds and Apptainer.
