@@ -27,6 +27,8 @@ RUN = ["run", "solid", "cantilever"]
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Prevent host software from affecting runtime selection."""
     monkeypatch.chdir(tmp_path)
+    for key in ("FEELPP_DATADIR", "FEELPP_SIF", "SLURM_JOB_ID"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(cli, "_host_profile", lambda: None)
     monkeypatch.setattr(cli.shutil, "which", lambda name: None)
     monkeypatch.setattr(cli, "_probe", lambda args: "")
@@ -203,6 +205,124 @@ def test_verify_sif_before_execution(isolated: Path, monkeypatch: pytest.MonkeyP
         process.assert_not_called()
     profile["sif_sha256"] = hashlib.sha256(b"test").hexdigest()
     cli._verify_sif(profile)
+
+
+def test_info_never_launches(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Distinguish installed clients from a working engine, image and allocation."""
+    data = cli.catalog()
+    monkeypatch.setattr(cli, "catalog", lambda: data)
+    with mock.patch.object(subprocess, "run") as process:
+        assert cli.main(["info"]) == 0
+        empty = capsys.readouterr().out
+        assert "solver not found" in empty and "no clients found" in empty
+        assert not list(isolated.iterdir())
+        monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+        monkeypatch.setenv("SLURM_JOB_ID", "42")
+        monkeypatch.setenv("FEELPP_SIF", "shared.sif")
+        assert cli.main(["info"]) == 0
+        unavailable = capsys.readouterr().out
+        assert "engine unavailable" in unavailable and "unusable image" in unavailable
+        assert "srun, sbatch (inside an allocation)" in unavailable
+        monkeypatch.setattr(cli, "_host_profile", lambda: "trixie")
+        monkeypatch.setattr(cli, "_native_ready", lambda *args: True)
+        monkeypatch.setattr(cli, "_probe", lambda args: "available")
+        Path("shared.sif").write_bytes(b"test")
+        data["profiles"]["noble"]["sif_sha256"] = hashlib.sha256(b"test").hexdigest()
+        assert cli.main(["info"]) == 0
+        ready = capsys.readouterr().out
+        assert "trixie packages" in ready and "noble verified" in ready and "noble cached" in ready
+        process.assert_not_called()
+
+
+@pytest.mark.parametrize("client", ["srun", "sbatch"])
+@pytest.mark.parametrize("runtime", ["native", "apptainer"])
+def test_slurm_launch(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, client: str, runtime: str
+) -> None:
+    """Use absolute shared paths and preserve the solver argument vector through Slurm."""
+    data = cli.catalog()
+    monkeypatch.setattr(cli, "catalog", lambda: data)
+    binary = isolated / "local app/bin/feelpp_toolbox_solid"
+    binary.parent.mkdir(parents=True)
+    binary.touch(mode=0o755)
+    suffix = "share/feelpp/data/testcases/toolboxes/solid/cases/cantilever/cantilever.cfg"
+    cfg = binary.parent.parent / suffix
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text("directory=custom/beam\n")
+    sif = isolated / "shared image.sif"
+    sif.write_bytes(b"verified")
+    data["profiles"]["trixie"]["sif_sha256"] = hashlib.sha256(b"verified").hexdigest()
+    monkeypatch.setenv("FEELPP_SIF", sif.name)
+    tools = {name: name for name in (client, "docker", "apptainer")}
+    tools[binary.name] = str(binary)
+    monkeypatch.setattr(cli.shutil, "which", tools.get)
+    args = [*RUN, "--slurm", client, "--time", "00:05:00", "--partition", "cpu", "--account", "a"]
+    if runtime == "native":
+        args += ["--runtime", "native"]
+        output = isolated / "feelppdb/custom/beam"
+    else:
+        # With no selected runtime even a cached Docker image is ineligible.
+        monkeypatch.setattr(cli, "_probe", lambda args: "cached")
+        output = isolated / "beam's results $1"
+        args += ["--output", output.name]
+    with mock.patch.object(subprocess, "run") as process:
+        process.return_value.returncode = 9
+        assert cli.main(args) == 9
+        process.assert_called_once()
+        command = process.call_args.args[0]
+    assert output.is_dir()
+    assert command[:7] == [
+        client,
+        "--nodes=1",
+        "--ntasks=1",
+        "--chdir=" + str(output),
+        "--partition=cpu",
+        "--account=a",
+        "--time=00:05:00",
+    ]
+    launch = command[7:]
+    if client == "sbatch":
+        assert launch[0] == "--wrap" and launch[1].startswith("exec ")
+        launch = shlex.split(launch[1])[1:]
+    if runtime == "native":
+        assert launch == [str(binary), "--config-file", str(cfg), "--directory", str(output)]
+    else:
+        assert launch[:6] == [
+            "apptainer",
+            "exec",
+            "--cleanenv",
+            "--bind",
+            str(output) + ":/results",
+            str(sif),
+        ]
+        assert launch[-2:] == ["--directory", "/results"]
+
+
+def test_slurm_preflight(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An offline preview must not reserve output, submit jobs or accept Docker."""
+    with mock.patch.object(subprocess, "run") as process:
+        assert cli.main([*RUN, "--slurm", "--dry-run"]) == 0
+        preview = capsys.readouterr().out.splitlines()
+        assert preview[0].startswith("apptainer pull ") and preview[-1].startswith("srun ")
+        for flags in [
+            ["--slurm", "sbatch", "--runtime", "apptainer"],
+            ["--runtime", "docker", "--slurm", "--dry-run"],
+            ["--account", "missing-scheduler"],
+        ]:
+            with pytest.raises(SystemExit) as exc:
+                cli.main([*RUN, *flags])
+            assert exc.value.code == 2
+        monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+        monkeypatch.setenv("FEELPP_SIF", "untrusted.sif")
+        Path("untrusted.sif").write_bytes(b"bad")
+        with pytest.raises(SystemExit):
+            cli.main([*RUN, "--slurm", "--dry-run", "--runtime", "apptainer"])
+        process.assert_not_called()
+    assert not (isolated / "feelppdb").exists()
 
 
 @pytest.mark.parametrize("args", [["--profile", "mpich"], ["--profile", "openmpi5"]])

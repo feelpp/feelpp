@@ -56,6 +56,7 @@ this Feel++ checkout, install the launcher in an isolated environment.
 python3 -m venv .venv-ops
 . .venv-ops/bin/activate
 python -m pip install ./ops
+fpp info
 fpp list
 ```
 
@@ -108,6 +109,37 @@ Spack MPICH provides the core only. Open MPI 5 uses a separate layout.
 The launcher asks before downloading an image and never installs APT packages.
 If preparation is needed in a non-interactive shell, it prints the setup
 commands and exits with status 2. A completed launch returns the solver status.
+
+## Check the environment and use Slurm
+
+`fpp info` checks for the native solver and case files, the Docker engine and
+cached images, Apptainer and verified SIFs, and Slurm clients in the current
+shell. It also reports whether `SLURM_JOB_ID` is set. These checks do not
+submit a job, contact a registry or test access to compute nodes.
+
+Run the check after loading any modules you need. For a native installation
+outside `/usr`, put `feelpp_toolbox_solid` on `PATH` and check its version.
+Use `--runtime native` without `--profile` to select this installation explicitly.
+The launcher looks for the CFG below the same prefix in `share/feelpp/data`
+or in `FEELPP_DATADIR`. For a shared release image, set `FEELPP_SIF` to its
+path. The launcher checks its SHA-256 against the supported release images.
+
+Work in a shared directory. The working directory, output, executable and
+case files or SIF must be accessible on the compute node. Preview a native
+run and an Apptainer submission before choosing one.
+
+```bash
+fpp run solid cantilever --runtime native --slurm --dry-run
+fpp run solid cantilever --runtime apptainer --slurm sbatch --dry-run
+```
+
+Remove `--dry-run` to proceed. `--slurm` uses [srun](https://slurm.schedmd.com/srun.html)
+and waits for the task. `--slurm sbatch` submits a [batch job](https://slurm.schedmd.com/sbatch.html)
+and returns the submission status. Check the job output in the case directory
+(`slurm-<job-id>.out` by default) for completion. Both modes request one task
+on one node. Set `--partition`, `--account` or `--time` if required by the site.
+Automatic selection under Slurm considers packaged native builds and Apptainer.
+Docker is available for local runs only.
 
 ## Maintain the simulation catalog
 
