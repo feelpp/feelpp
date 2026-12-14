@@ -49,32 +49,59 @@ fpp-version --help
 
 ## Run a first simulation
 
-On Linux x86-64, open an empty working directory and run the Solid example.
-The cantilever case includes geometry, material properties and boundary conditions.
+On Linux x86-64, use Python 3.10 or later with venv support. From the root of
+this Feel++ checkout, install the launcher in an isolated environment.
+
+```bash
+python3 -m venv .venv-ops
+. .venv-ops/bin/activate
+python -m pip install ./ops
+fpp list
+```
+
+Open a working directory and run the Solid cantilever example. The launcher
+uses the installed [APT packages](https://docs.feelpp.org/user/latest/install/get.html#apt),
+a verified Apptainer SIF in the current directory or a cached Docker image,
+in that order. Install at least one of these runtimes first.
 
 ```bash
 fpp run solid cantilever
 ```
 
-Find the results under `results/cantilever/`. Use a new directory for another run.
-The launcher checks the installed Ubuntu or Debian packages, a local Apptainer SIF
-in the current directory and the Docker cache, in that order. Before downloading
-an image it tells you the size and asks for confirmation. In a non-interactive
-shell it prints the missing setup command and exits with status 2. Install
-[APT packages](https://docs.feelpp.org/user/latest/install/get.html) separately.
+The global `directory=toolboxes/solid/cantilever` in the packaged CFG puts this
+case under `./feelppdb/toolboxes/solid/cantilever/`. With the default settings
+for a single process, look in `np_1/solid.exports/` for the displacement and
+stresses. To choose another case directory, use a fresh path.
 
-Use `fpp list` to see the examples. To inspect the exact commands without running
-a solver or downloading an image, use `fpp run solid cantilever --dry-run`.
-Override detection with `--runtime native`, `--runtime docker` or
-`--runtime apptainer`. This example supports `--profile noble`, `resolute` and
-`trixie`. The Spack MPICH image provides the core only. The Open MPI 5 build
-uses a separate installation layout.
+```bash
+fpp run solid cantilever --output ./another-run
+```
+
+This writes directly under `./another-run/`, including the usual `np_1/`
+subdirectory. The launcher creates missing parents and refuses an existing
+case directory, even an empty one. Native execution reads the installed CFG.
+For containers and previews without native packages, the catalog records the
+same CFG directory. The host case directory is mounted at `/results`.
+Only the solver receives `--directory`, with the absolute case path on the
+host or `/results` in the container.
+
+Use `fpp run solid cantilever --dry-run` to print the commands without
+creating output, downloading images or running the solver. Local SIF files
+are checked even for previews. Override detection with `--runtime native`,
+`--runtime docker` or `--runtime apptainer`. This example supports
+`--profile noble`, `resolute` and `trixie`. A native run must match the host.
+Spack MPICH provides the core only. Open MPI 5 uses a separate layout.
+
+The launcher asks before downloading an image and never installs APT packages.
+If preparation is needed in a non-interactive shell, it prints the setup
+commands and exits with status 2. A completed launch returns the solver status.
 
 ## Maintain the simulation catalog
 
 `fpp catalog` exports the JSON file shipped in `feelpp.simulate` for the manuals.
 For a new release, check the selected targets in `.github/plan-ci.json`, the
 published package versions, the OCI manifest digests and the SIF layer digests.
+Copy the global CFG `directory` into each example and run the catalog test.
 Keep post-release images tied to their own commits. Only enable an example for
 a profile after checking its executable and case files there.
 
