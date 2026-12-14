@@ -1,0 +1,527 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+#
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+#
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
+"""Launch a packaged Feel++ example with native tools, Docker or Apptainer."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import shlex
+import shutil
+import subprocess
+import sys
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+
+from . import _slurm
+
+Record = dict[str, Any]
+
+
+def catalog() -> Record:
+    """Load an independent copy of the bundled release catalog.
+
+    Returns
+    -------
+    dict
+        Release metadata, registry, profiles keyed by distribution and examples
+        keyed by toolbox and case. Each example includes its CFG directory.
+
+    """
+    return json.loads(files("feelpp.simulate").joinpath("release.json").read_text(encoding="utf-8"))
+
+
+def _probe(argv: list[str]) -> str:
+    try:
+        return subprocess.check_output(
+            argv, text=True, stderr=subprocess.DEVNULL, timeout=5
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _host_profile() -> str | None:
+    if platform.machine() not in ("x86_64", "amd64"):
+        return None
+    try:
+        system = platform.freedesktop_os_release()
+    except OSError:
+        return None
+    if system.get("ID") not in ("ubuntu", "debian"):
+        return None
+    return system.get("VERSION_CODENAME")
+
+
+def _native_ready(profile: Record, example: Record) -> bool:
+    if not os.access(Path("/usr/bin") / example["program"], os.X_OK):
+        return False
+    if not Path(example["config"]).is_file():
+        return False
+    installed = _probe(
+        ["dpkg-query", "-W", r"-f=${db:Status-Status} ${Version}\n", *example["packages"]]
+    )
+    return installed.splitlines() == ["installed " + profile["package"]] * len(example["packages"])
+
+
+def _module_paths(example: Record) -> tuple[Path, Path] | None:
+    """Find a non-system installation exposed by a module in the current shell."""
+    binary = shutil.which(example["program"])
+    if not binary:
+        return None
+    executable = Path(binary).resolve()
+    if not executable.is_file() or executable.parent == Path("/usr/bin"):
+        return None  # The distribution packages must pass the version check.
+    prefix = executable.parent.parent
+    data = Path(os.environ.get("FEELPP_DATADIR", prefix / "share/feelpp/data"))
+    cfg = data / Path(example["config"]).relative_to("/usr/share/feelpp/data")
+    if cfg.is_file() and os.access(cfg, os.R_OK):
+        return executable, cfg.resolve()
+    return None
+
+
+def _checksum(path: Path) -> str:
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def _verify_sif(profile: Record) -> None:
+    if _checksum(Path(profile["sif"])) != profile["sif_sha256"]:
+        raise ValueError(
+            f"{profile['sif']} differs from the release. Move it aside or use --runtime docker."
+        )
+
+
+def _local_sif(data: Record, profiles: list[str]) -> str | None:
+    """Verify one shared image or search the release filenames in the working directory."""
+    if shared := os.environ.get("FEELPP_SIF"):
+        path = Path(shared).expanduser()
+        if not path.is_file():
+            raise ValueError("FEELPP_SIF must point to a readable release image.")
+        digest = _checksum(path)
+        for name in profiles:
+            if digest == data["profiles"][name]["sif_sha256"]:
+                return name
+        raise ValueError("FEELPP_SIF does not match the selected release profiles.")
+    invalid = None
+    for name in profiles:
+        entry = data["profiles"][name]
+        if Path(entry["sif"]).is_file():
+            try:
+                _verify_sif(entry)
+            except (OSError, ValueError) as error:
+                invalid = error
+                continue
+            return name
+    if invalid:
+        raise invalid
+    return None
+
+
+def _docker_status(data: Record, profiles: list[str]) -> tuple[bool, str | None]:
+    """Return engine availability and the first cached release profile, if any."""
+    if not _probe(["docker", "info", "--format", "{{.ServerVersion}}"]):
+        return False, None
+    for name in profiles:
+        image = data["registry"] + "@" + data["profiles"][name]["digest"]
+        if _probe(["docker", "image", "inspect", "--format", "{{.Id}}", image]):
+            return True, name
+    return True, None
+
+
+def select(
+    data: Record,
+    example: Record,
+    runtime: str | None,
+    profile: str | None,
+    *,
+    dry_run: bool = False,
+    slurm: bool = False,
+) -> tuple[str, str, bool]:
+    """Probe local installations without installing packages or fetching images.
+
+    Parameters
+    ----------
+    data, example
+        Release catalog and selected example.
+    runtime, profile
+        Optional engine and distribution. Automatic selection prefers installed
+        packages, verified SIF files, then cached Docker images.
+    dry_run
+        Permit previewing an explicit native target on a different host.
+    slurm
+        Restrict automatic selection to native packages and Apptainer.
+
+    Returns
+    -------
+    tuple
+        Engine, profile name and whether preparation can be skipped.
+
+    Raises
+    ------
+    ValueError
+        No compatible target exists or the selected SIF fails verification.
+
+    """
+    names = example["profiles"]
+    if profile and profile not in names:
+        raise ValueError(
+            f"Solid requires a profile with case data. Choose from {', '.join(names)}."
+        )
+    profiles = [profile] if profile else names
+    host = _host_profile()
+    if runtime == "native" and host not in profiles:
+        if dry_run and profile:
+            return "native", profile, False
+        raise ValueError(
+            f"Native execution requires a matching host ({', '.join(names)}). "
+            "Choose Docker or Apptainer, or preview a target with --dry-run --profile noble."
+        )
+    if (
+        runtime in (None, "native")
+        and host in profiles
+        and _native_ready(data["profiles"][host], example)
+    ):
+        return "native", host, True
+
+    invalid_sif = None
+    preview_sif = dry_run and (slurm or runtime == "apptainer")
+    if runtime in (None, "apptainer") and (shutil.which("apptainer") or preview_sif):
+        try:
+            if name := _local_sif(data, profiles):
+                return "apptainer", name, True
+        except (OSError, ValueError) as error:
+            invalid_sif = error
+
+    docker_client = not slurm and runtime in (None, "docker") and shutil.which("docker") is not None
+    docker_running = False
+    if docker_client:
+        docker_running, cached = _docker_status(data, profiles)
+        if cached:
+            return "docker", cached, True
+    if invalid_sif:
+        raise invalid_sif
+
+    if not runtime:
+        if docker_running:
+            runtime = "docker"
+        elif shutil.which("apptainer"):
+            runtime = "apptainer"
+        elif host in profiles:
+            runtime = "native"
+        elif slurm and dry_run:
+            runtime = "apptainer"
+        elif slurm:
+            raise ValueError("Load native Feel++ or Apptainer for Slurm. Check 'fpp info'.")
+        elif dry_run or docker_client:
+            runtime = "docker"
+        else:
+            raise ValueError("Install Docker or Apptainer, or use supported Ubuntu or Debian.")
+    if runtime == "docker" and docker_client and not docker_running and not dry_run:
+        raise ValueError("Cannot reach the Docker engine. Check 'fpp info' and start Docker.")
+    return runtime, host if host in profiles else profiles[0], False
+
+
+def _cfg_directory(path: Path) -> str:
+    """Read the global directory before the first named section of a packaged CFG."""
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.lstrip().startswith("["):
+                break
+            key, _, value = line.partition("#")[0].partition("=")
+            if key.strip() == "directory" and value.strip():
+                return value.strip()
+    raise ValueError(f"Missing global directory in {path}. Specify --output.")
+
+
+def _destination(example: Record, native: bool, output: Path | None) -> Path:
+    if output is not None:
+        return output.expanduser().absolute()
+    # Pinned containers may be offline. Their directory is checked against the CFG in CI.
+    directory = Path(_cfg_directory(Path(example["config"])) if native else example["directory"])
+    if directory.is_absolute() or ".." in directory.parts or not directory.parts:
+        raise ValueError("The case directory must be relative to feelppdb. Specify --output.")
+    return Path.cwd() / "feelppdb" / directory
+
+
+def commands(
+    data: Record, example: Record, runtime: str, name: str, output: Path, *, slurm: bool = False
+) -> tuple[list[str], list[str]]:
+    """Construct argument vectors without executing shell text.
+
+    Parameters
+    ----------
+    data, example
+        Release catalog and selected case.
+    runtime, name
+        Selected engine and distribution profile.
+    output
+        Absolute host case directory, including the CFG subpath unless overridden.
+    slurm
+        Use an absolute image path that also works from the job directory.
+
+    Returns
+    -------
+    tuple
+        Preparation and launch arguments. Containers see the case folder at /results.
+
+    Raises
+    ------
+    ValueError
+        The output path cannot be represented by the selected runtime.
+
+    """
+    args = ["--config-file", example["config"], "--directory"]
+    if name == "module":
+        return [], [example["program"], *args, str(output)]
+    profile = data["profiles"][name]
+    if runtime == "native":
+        packages = [f"{pkg}={profile['package']}" for pkg in example["packages"]]
+        return (
+            ["sudo", "apt", "install", *packages],
+            ["/usr/bin/" + example["program"], *args, str(output)],
+        )
+    if any(c in str(output) for c in ",:\n"):
+        raise ValueError("Use a folder without commas, colons or newlines for container runs.")
+    bind = str(output) + ":/results"
+    solver = [example["program"], *args, "/results"]
+    if runtime == "apptainer":
+        uri = "oras://" + data["registry"] + ":" + profile["sif_tag"]
+        sif = Path(os.environ.get("FEELPP_SIF") or profile["sif"]).expanduser()
+        image = str(sif.absolute() if slurm else sif)
+        return (
+            ["apptainer", "pull", image, uri],
+            ["apptainer", "exec", "--cleanenv", "--bind", bind, image, *solver],
+        )
+    image = data["registry"] + "@" + profile["digest"]
+    return (
+        ["docker", "pull", image],
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "--user",
+            f"{os.getuid()}:{os.getgid()}",
+            "--env",
+            "HOME=/results",
+            "--volume",
+            bind,
+            "--workdir",
+            "/results",
+            image,
+            *solver,
+        ],
+    )
+
+
+def _execute(
+    command: list[str], *, verbose: bool, check: bool
+) -> subprocess.CompletedProcess[bytes]:
+    """Trace the exact argument vector before executing it without a shell."""
+    if verbose:
+        print(shlex.join(command), file=sys.stderr, flush=True)
+    return subprocess.run(command, check=check)
+
+
+def _prepare(engine: str, profile: Record, prepare: list[str], *, verbose: bool) -> bool:
+    if engine == "native":
+        print("After adding the Feel++ APT repository, update the index and install the packages.")
+        print("sudo apt update")
+        print(shlex.join(prepare))
+        return False
+    if not shutil.which(engine):
+        raise ValueError(f"Install {engine} or omit --runtime to use an available installation.")
+    size = profile["sif_bytes" if engine == "apptainer" else "bytes"]
+    print(f"The {engine} image requires a download of {size / 1e9:.1f} GB.")
+    if not sys.stdin.isatty():
+        print(shlex.join(prepare))
+        return False
+    if input("Download the image and run the example? [y/N] ").strip().lower() not in ("y", "yes"):
+        return False
+    _execute(prepare, verbose=verbose, check=True)
+    if engine == "apptainer":
+        _verify_sif(profile)
+    return True
+
+
+def _info(data: Record) -> None:
+    """Report local tools and usable case data without starting a solver or a job."""
+    host = _host_profile()
+    print(f"Feel++ {data['release']} | local checks")
+    for key, example in data["examples"].items():
+        print(key)
+        if host in example["profiles"] and _native_ready(data["profiles"][host], example):
+            native = f"ready ({host} packages)"
+        elif paths := _module_paths(example):
+            native = f"{paths[0]} and CFG found (check version, use --runtime native)"
+        elif shutil.which(example["program"]):
+            native = "solver found, check the package version and case data"
+        else:
+            native = "solver not found"
+        print(f"  Native      {native}")
+
+        docker = "not found"
+        if shutil.which("docker"):
+            running, cached = _docker_status(data, example["profiles"])
+            if running:
+                docker = f"ready ({cached} cached)" if cached else "running, image download needed"
+            else:
+                docker = "client found, engine unavailable"
+        print(f"  Docker      {docker}")
+
+        apptainer = "not found"
+        if shutil.which("apptainer"):
+            try:
+                name = _local_sif(data, example["profiles"])
+                apptainer = f"ready ({name} verified)" if name else "found, SIF needed"
+            except (OSError, ValueError) as error:
+                apptainer = f"unusable image ({error})"
+        print(f"  Apptainer   {apptainer}")
+    print(f"  Slurm       {_slurm.status()}")
+
+
+def run(data: Record, args: argparse.Namespace) -> int:
+    """Preview a case or reserve its directory and launch the solver.
+
+    Parameters
+    ----------
+    data, args
+        Release catalog and parsed run arguments, including an optional output path.
+        Verbose runs print the pull and launch commands to stderr before execution.
+
+    Returns
+    -------
+    int
+        Launch or submission status, zero for a preview or two for incomplete setup.
+        An accepted batch submission can still fail later on a compute node.
+
+    Raises
+    ------
+    ValueError
+        Unsupported case, invalid image or occupied output directory.
+    OSError, subprocess.CalledProcessError
+        Filesystem access or image preparation failed.
+
+    """
+    key = f"{args.toolbox} {args.case}"
+    if key not in data["examples"]:
+        raise ValueError("Unknown example. Run 'fpp list' to see available cases.")
+    example = data["examples"][key]
+    request = _slurm.Request.from_args(args)
+    # A user-loaded module can have a different prefix and an unverified version.
+    # Require explicit native selection before choosing it over a pinned release.
+    paths = _module_paths(example) if args.runtime == "native" and not args.profile else None
+    if paths:
+        engine, name, ready = "native", "module", True
+        example = {**example, "program": str(paths[0]), "config": str(paths[1])}
+    else:
+        engine, name, ready = select(
+            data, example, args.runtime, args.profile, dry_run=args.dry_run, slurm=bool(request)
+        )
+    folder = _destination(example, engine == "native" and ready, args.output)
+    prepare, launch = commands(data, example, engine, name, folder, slurm=bool(request))
+    if request:
+        launch = request.wrap(launch, folder)
+    if args.dry_run:
+        if not ready:
+            if engine == "native":
+                print("sudo apt update")
+            print(shlex.join(prepare))
+        print(shlex.join(["mkdir", "-p", str(folder.parent)]) + " &&")
+        print(shlex.join(["mkdir", str(folder)]) + " &&")
+        print(shlex.join(launch))
+        return 0
+
+    occupied = f"Cannot reserve {folder}. Use --output with a new directory."
+    if folder.is_symlink() or folder.exists():
+        raise ValueError(occupied)
+    if not ready and not _prepare(engine, data["profiles"][name], prepare, verbose=args.verbose):
+        return 2
+
+    # A concurrent run may have claimed this case while we were downloading.
+    if args.output is None and not folder.resolve().is_relative_to(Path.cwd() / "feelppdb"):
+        raise ValueError("The case path leaves feelppdb. Choose a new directory with --output.")
+    try:
+        folder.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as error:
+        raise ValueError(occupied) from error
+    action = "Submitting" if request and request.client == "sbatch" else "Running"
+    print(f"{action} {key} with {engine} on {name}. Results in {folder}", flush=True)
+    return _execute(launch, verbose=args.verbose, check=False).returncode
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Inspect local tools, list cases, export the catalog or run a packaged simulation.
+
+    Parameters
+    ----------
+    argv
+        Arguments without the program name. Defaults to the process arguments.
+
+    Returns
+    -------
+    int
+        Zero for informational commands or the status returned by run.
+
+    Raises
+    ------
+    SystemExit
+        Argument errors and launch failures exit with status two.
+
+    """
+    data = catalog()
+    parser = argparse.ArgumentParser(prog="fpp", description="Run examples supplied with Feel++.")
+    commands_parser = parser.add_subparsers(dest="action", required=True)
+    commands_parser.add_parser("list", help="list example commands")
+    commands_parser.add_parser("info", help="check local runtimes, case data and Slurm clients")
+    commands_parser.add_parser("catalog", help="print the release catalog as JSON")
+    launch = commands_parser.add_parser("run", help="run a case, e.g. 'fpp run solid cantilever'")
+    launch.add_argument("toolbox")
+    launch.add_argument("case")
+    launch.add_argument(
+        "--output",
+        type=Path,
+        metavar="DIR",
+        help="new case directory (default: ./feelppdb/<directory from the CFG>)",
+    )
+    launch.add_argument(
+        "--dry-run", action="store_true", help="preview commands without downloading or running"
+    )
+    launch.add_argument(
+        "-v", "--verbose", action="store_true", help="show each pull or launch command as it runs"
+    )
+    launch.add_argument(
+        "--runtime", choices=["native", "docker", "apptainer"], help="override automatic detection"
+    )
+    launch.add_argument("--profile", choices=data["profiles"], help="choose the distribution")
+    _slurm.add_options(launch)
+    args = parser.parse_args(argv)
+    if args.action == "info":
+        _info(data)
+        return 0
+    if args.action == "list":
+        for key in data["examples"]:
+            print("fpp run " + key)
+        return 0
+    if args.action == "catalog":
+        print(json.dumps(data, indent=2))
+        return 0
+    try:
+        return run(data, args)
+    except (OSError, ValueError, EOFError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
