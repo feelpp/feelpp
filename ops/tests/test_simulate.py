@@ -122,7 +122,58 @@ def test_no_implicit_download_or_overwrite(isolated: Path, monkeypatch: pytest.M
         process.assert_not_called()
 
 
-def test_cached_image_and_quoted_path(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("runtime", ["native", "docker", "apptainer"])
+def test_verbose_launch(
+    isolated: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    runtime: str,
+) -> None:
+    """Trace the exact launch arguments before running, even with shell metacharacters."""
+    monkeypatch.setattr(cli, "select", lambda *a, **kw: (runtime, "noble", True))
+    args = [*RUN, "--output", "beam's results $1"]
+
+    def launch(command: list[str], check: bool) -> subprocess.CompletedProcess[bytes]:
+        assert not check
+        trace = capsys.readouterr().err
+        assert len(trace.splitlines()) == 1
+        assert shlex.split(trace) == command
+        return subprocess.CompletedProcess(command, 7)
+
+    with mock.patch.object(subprocess, "run", side_effect=launch) as process:
+        assert cli.main([*args, "-v", "--dry-run"]) == 0
+        preview = capsys.readouterr()
+        assert preview.err == ""
+        process.assert_not_called()
+        assert cli.main([*args, "-v"]) == 7
+        process.assert_called_once()
+        assert shlex.split(preview.out.splitlines()[-1]) == process.call_args.args[0]
+        assert capsys.readouterr().err == ""
+
+
+def test_verbose_download(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Show the pull only after consent, followed by the real container command."""
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    with (
+        mock.patch("builtins.input", side_effect=["n", "y"]),
+        mock.patch.object(subprocess, "run") as process,
+    ):
+        assert cli.main([*RUN, "--verbose"]) == 2
+        assert capsys.readouterr().err == ""
+        process.assert_not_called()
+        process.return_value.returncode = 0
+        assert cli.main([*RUN, "--verbose"]) == 0
+        commands = [call.args[0] for call in process.call_args_list]
+        assert [cmd[:2] for cmd in commands] == [["docker", "pull"], ["docker", "run"]]
+        assert [shlex.split(line) for line in capsys.readouterr().err.splitlines()] == commands
+
+
+def test_cached_image_and_quoted_path(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Preserve whitespace in a Docker bind argument."""
     work = isolated / "a folder with spaces"
     work.mkdir()
@@ -132,6 +183,7 @@ def test_cached_image_and_quoted_path(isolated: Path, monkeypatch: pytest.Monkey
     with mock.patch.object(subprocess, "run") as process:
         process.return_value.returncode = 0
         assert cli.main(RUN) == 0
+        assert capsys.readouterr().err == ""
         assert process.call_count == 1
         args = process.call_args.args[0]
         assert args[:2] == ["docker", "run"]
@@ -207,9 +259,11 @@ def test_concurrent_writer(isolated: Path, monkeypatch: pytest.MonkeyPatch, over
         output.mkdir(parents=True)
         (output / "result").write_text("keep")
 
-    with mock.patch.object(subprocess, "run", side_effect=pull) as process:
-        with pytest.raises(SystemExit) as exc:
-            cli.main([*RUN, "--output", str(output)] if override else RUN)
+    with (
+        mock.patch.object(subprocess, "run", side_effect=pull) as process,
+        pytest.raises(SystemExit) as exc,
+    ):
+        cli.main([*RUN, "--output", str(output)] if override else RUN)
     assert exc.value.code == 2
     process.assert_called_once()
     assert (output / "result").read_text() == "keep"

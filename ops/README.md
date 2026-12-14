@@ -87,7 +87,20 @@ host or `/results` in the container.
 
 Use `fpp run solid cantilever --dry-run` to print the commands without
 creating output, downloading images or running the solver. Local SIF files
-are checked even for previews. Override detection with `--runtime native`,
+are checked even for previews.
+
+To see the exact command and run it, add `--verbose` (or `-v`).
+Choose a fresh output directory for a second run.
+
+```bash
+fpp run solid cantilever --verbose --output ./beam
+```
+
+The launcher prints each confirmed image pull and the solver or container
+command to standard error just before execution. Paths with spaces are quoted
+for a POSIX shell. With `--dry-run`, only the preview is printed.
+
+Override detection with `--runtime native`,
 `--runtime docker` or `--runtime apptainer`. This example supports
 `--profile noble`, `resolute` and `trixie`. A native run must match the host.
 Spack MPICH provides the core only. Open MPI 5 uses a separate layout.

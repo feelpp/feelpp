@@ -125,9 +125,12 @@ def select(
             f"Native execution requires a matching host ({', '.join(names)}). "
             "Choose Docker or Apptainer, or preview a target with --dry-run --profile noble."
         )
-    if runtime in (None, "native") and host in profiles:
-        if _native_ready(data["profiles"][host], example):
-            return "native", host, True
+    if (
+        runtime in (None, "native")
+        and host in profiles
+        and _native_ready(data["profiles"][host], example)
+    ):
+        return "native", host, True
 
     invalid_sif = None
     if runtime in (None, "apptainer") and shutil.which("apptainer"):
@@ -250,7 +253,16 @@ def commands(
     )
 
 
-def _prepare(engine: str, profile: Record, prepare: list[str]) -> bool:
+def _execute(
+    command: list[str], *, verbose: bool, check: bool
+) -> subprocess.CompletedProcess[bytes]:
+    """Trace the exact argument vector before executing it without a shell."""
+    if verbose:
+        print(shlex.join(command), file=sys.stderr, flush=True)
+    return subprocess.run(command, check=check)
+
+
+def _prepare(engine: str, profile: Record, prepare: list[str], *, verbose: bool) -> bool:
     if engine == "native":
         print("After adding the Feel++ APT repository, update the index and install the packages.")
         print("sudo apt update")
@@ -265,7 +277,7 @@ def _prepare(engine: str, profile: Record, prepare: list[str]) -> bool:
         return False
     if input("Download the image and run the example? [y/N] ").strip().lower() not in ("y", "yes"):
         return False
-    subprocess.run(prepare, check=True)
+    _execute(prepare, verbose=verbose, check=True)
     if engine == "apptainer":
         _verify_sif(profile)
     return True
@@ -278,6 +290,7 @@ def run(data: Record, args: argparse.Namespace) -> int:
     ----------
     data, args
         Release catalog and parsed run arguments, including an optional output path.
+        Verbose runs print the pull and launch commands to stderr before execution.
 
     Returns
     -------
@@ -312,7 +325,7 @@ def run(data: Record, args: argparse.Namespace) -> int:
     occupied = f"Cannot reserve {folder}. Use --output with a new directory."
     if folder.is_symlink() or folder.exists():
         raise ValueError(occupied)
-    if not ready and not _prepare(engine, data["profiles"][name], prepare):
+    if not ready and not _prepare(engine, data["profiles"][name], prepare, verbose=args.verbose):
         return 2
 
     # A concurrent run may have claimed this case while we were downloading.
@@ -323,7 +336,7 @@ def run(data: Record, args: argparse.Namespace) -> int:
     except FileExistsError as error:
         raise ValueError(occupied) from error
     print(f"Running {key} with {engine} on {name}. Results in {folder}", flush=True)
-    return subprocess.run(launch, check=False).returncode
+    return _execute(launch, verbose=args.verbose, check=False).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -361,6 +374,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     launch.add_argument(
         "--dry-run", action="store_true", help="preview commands without downloading or running"
+    )
+    launch.add_argument(
+        "-v", "--verbose", action="store_true", help="show each pull or launch command as it runs"
     )
     launch.add_argument(
         "--runtime", choices=["native", "docker", "apptainer"], help="override automatic detection"
