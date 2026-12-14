@@ -66,14 +66,11 @@ class Request:
         return cls(args.slurm, options)
 
     def wrap(self, launch: list[str], folder: Path) -> list[str]:
-        """Run directly with srun or quote the same arguments for sbatch's POSIX shell."""
-        prefix = [
-            self.client,
-            "--nodes=1",
-            "--ntasks=1",
-            f"--chdir={folder}",
-            *self.options,
-        ]
+        """Start one Slurm job step, interactively or inside the batch allocation."""
+        resources = ["--nodes=1", "--ntasks=1"]
+        prefix = [self.client, *resources, f"--chdir={folder}", *self.options]
         if self.client == "sbatch":
-            return [*prefix, "--wrap", "exec " + shlex.join(launch)]
+            # Keep MPI under Slurm's process management in batch mode too.
+            step = shlex.join(["srun", *resources, *launch])
+            return [*prefix, "--wrap", "exec " + step]
         return [*prefix, *launch]

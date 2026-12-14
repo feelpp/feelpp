@@ -74,7 +74,9 @@ def test_dry_run(
     profile = cli.catalog()["profiles"][name]
     launch = shlex.split(text.splitlines()[-1])
     example = cli.catalog()["examples"]["solid cantilever"]
-    assert Path(launch[-5]).name == "feelpp_toolbox_solid"
+    solver = next(i for i, arg in enumerate(launch) if Path(arg).name == "feelpp_toolbox_solid")
+    expected = ["--solid.pc-type=lu"] if runtime == "native" and name == "noble" else []
+    assert launch[solver + 1 : -4] == expected
     assert launch[-4:-1] == ["--config-file", example["config"], "--directory"]
     if runtime == "native":
         assert launch[-1] == str(isolated / DEFAULT)
@@ -87,6 +89,58 @@ def test_dry_run(
         assert "oras://" in text and profile["sif_tag"] in text
     else:
         assert "feelpp-toolboxes-data=" + profile["package"] in text
+
+
+@pytest.mark.parametrize("client", ["srun", "sbatch"])
+def test_packaged_noble_cantilever_uses_lu(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, client: str
+) -> None:
+    """Keep the packaged solver override in both the direct and batch Slurm commands."""
+    data = cli.catalog()
+    cfg = isolated / "cantilever.cfg"
+    cfg.write_text("directory=toolboxes/solid/cantilever\n", encoding="utf-8")
+    data["examples"]["solid cantilever"]["config"] = str(cfg)
+    monkeypatch.setattr(cli, "catalog", lambda: data)
+    monkeypatch.setattr(cli, "_host_profile", lambda: "noble")
+    monkeypatch.setattr(cli, "_native_ready", lambda *args: True)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name if name == client else None)
+    destination = isolated / "another-run" if client == "sbatch" else isolated / DEFAULT
+    options = ["--output", str(destination)] if client == "sbatch" else []
+
+    with mock.patch.object(subprocess, "run") as process:
+        process.return_value.returncode = 0
+        assert cli.main([*RUN, "--slurm", client, *options]) == 0
+        process.assert_called_once()
+        command = process.call_args.args[0]
+
+    assert command[0] == client
+    assert f"--chdir={destination}" in command
+    solver = shlex.split(command[-1])[4:] if client == "sbatch" else command[4:]
+    assert solver == [
+        "/usr/bin/feelpp_toolbox_solid",
+        "--solid.pc-type=lu",
+        "--config-file",
+        str(cfg),
+        "--directory",
+        str(destination),
+    ]
+
+
+@pytest.mark.parametrize("folder", ["custom results", "parent dir/beam", "beam's", "beam$1"])
+def test_native_output_checked_before_submission(
+    isolated: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """Reject paths the native expression compiler cannot read before reserving a case."""
+    monkeypatch.setattr(cli, "select", lambda *a, **kw: ("native", "noble", True))
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    with mock.patch.object(subprocess, "run") as process:
+        for mode in ([], ["--slurm", "sbatch"], ["--dry-run"]):
+            with pytest.raises(SystemExit) as exc:
+                cli.main([*RUN, "--output", folder, *mode])
+            assert exc.value.code == 2
+            assert "--output" in capsys.readouterr().err
+        process.assert_not_called()
+    assert not (isolated / folder).exists()
 
 
 def test_ready_native_precedes_containers(isolated: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -188,7 +242,8 @@ def test_verbose_launch(
 ) -> None:
     """Trace the exact launch arguments before running, even with shell metacharacters."""
     monkeypatch.setattr(cli, "select", lambda *a, **kw: (runtime, "noble", True))
-    args = [*RUN, "--output", "beam's results $1"]
+    output = "beam-1" if runtime == "native" else "beam's results $1"
+    args = [*RUN, "--output", output]
 
     def launch(command: list[str], check: bool) -> subprocess.CompletedProcess[bytes]:
         assert not check
@@ -338,8 +393,10 @@ def test_slurm_launch(
     ]
     launch = command[7:]
     if client == "sbatch":
-        assert launch[0] == "--wrap" and launch[1].startswith("exec ")
-        launch = shlex.split(launch[1])[1:]
+        assert launch[0] == "--wrap"
+        step = shlex.split(launch[1])
+        assert step[:4] == ["exec", "srun", "--nodes=1", "--ntasks=1"]
+        launch = step[4:]
     if runtime == "native":
         assert launch == [str(binary), "--config-file", str(cfg), "--directory", str(output)]
     else:
@@ -397,7 +454,7 @@ def test_output_replaces_case_path(
     isolated: Path, runtime: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A custom output is the final case directory in all runtimes."""
-    custom = isolated / "another run"
+    custom = isolated / ("another-run" if runtime == "native" else "another run")
     args = [*RUN, "--runtime", runtime, "--profile", "noble", "--dry-run"]
     assert cli.main([*args, "--output", custom.name]) == 0
     launch = shlex.split(capsys.readouterr().out.splitlines()[-1])
