@@ -1,6 +1,6 @@
 {
   "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
-  "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich"],
+  "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich", "macos:homebrew"],
   "defaults": {
     "mode": "components",
     "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
@@ -8,13 +8,13 @@
   },
   "fullBuild": {
     "job": "feelpp-full",
-    "targets": ["spack:openmpi"]
+    "targets": ["spack:openmpi5"]
   },
   "profiles": {
     "ci": {
       "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
-      "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich"],
-      "matrixCatalogProfile": "images",
+      "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich", "macos:homebrew"],
+      "imageCatalogProfile": "images",
       "defaults": {
         "mode": "components",
         "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
@@ -22,13 +22,13 @@
       },
       "fullBuild": {
         "job": "feelpp-full",
-        "targets": ["spack:openmpi"]
+        "targets": ["spack:openmpi5"]
       }
     },
     "images": {
       "jobs": ["images"],
       "defaults": {
-        "targets": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi"]
+        "targets": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi5"]
       },
       "catalog": {
         "ubuntu:noble": {
@@ -168,7 +168,7 @@
         }
       },
       "groups": {
-        "env-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi"],
+        "env-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi5"],
         "apt-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie"],
         "ubuntu": ["ubuntu:noble", "ubuntu:resolute"],
         "noble": ["ubuntu:noble"],

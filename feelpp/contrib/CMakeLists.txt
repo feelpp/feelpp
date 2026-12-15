@@ -143,8 +143,8 @@ if(FEELPP_ENABLE_SPDLOG)
     SPDLOG_ACTIVE_LEVEL=$<IF:$<CONFIG:Debug>,SPDLOG_LEVEL_TRACE,SPDLOG_LEVEL_INFO>)
   # Note: SPDLOG_HEADER_ONLY is defined automatically by spdlog when SPDLOG_COMPILED_LIB is not set
   
-  # Link to fmt which is already in the export set
-  target_link_libraries(feelpp_spdlog INTERFACE fmt)
+  # Use the imported target for external fmt and its alias for the bundled build.
+  target_link_libraries(feelpp_spdlog INTERFACE fmt::fmt)
   
   # Install spdlog headers manually
   # CMAKE_INSTALL_INCLUDEDIR is already set to include/feelpp, so install directly there

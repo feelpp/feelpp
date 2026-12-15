@@ -16,6 +16,7 @@
 #define __Hypercube_H 1
 
 #include <boost/detail/identifier.hpp>
+#include <boost/mpl/at.hpp>
 #include <feel/feelcore/traits.hpp>
 #include <feel/feelmesh/entities.hpp>
 #include <feel/feelmesh/convex.hpp>

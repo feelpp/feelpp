@@ -60,24 +60,36 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix_json: ${{ steps.plan.outputs.matrix_json }}
-      enabled_jobs_json: ${{ steps.plan.outputs.enabled_jobs_json }}
+      enabled_jobs_json: ${{ steps.plan.outputs.enabled_jobs_json || '[]' }}
       publish_images: ${{ steps.publish.outputs.publish }}
       directive_message: ${{ steps.directives.outputs.message }}
     steps:
       - uses: actions/checkout@v5
 
+      # Changes to plan-ci.json trigger this workflow even for native-only CI.
+      - name: Check for a native CI target
+        id: ci
+        if: github.event_name != 'workflow_dispatch'
+        uses: feelpp/ci-matrix-planner@v1
+        with:
+          config-path: .github/plan-ci.json
+          profile: ci
+          github-token: ${{ github.token }}
+
       - name: Resolve planner directives
         id: directives
+        # A mixed request must retain its explicit Linux targets.
+        if: "!contains(steps.ci.outputs.targets_list, 'macos:homebrew')"
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RAW_TARGETS: ${{ inputs.targets }}
         run: |
           set -euo pipefail
-          targets="${RAW_TARGETS:-}"
-          if [ -z "${targets}" ]; then
-            targets="env-current"
+          # An override takes precedence over PR title, body and commit directives.
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "message=targets=${RAW_TARGETS:-env-current}" >> "${GITHUB_OUTPUT}"
           fi
-          echo "message=targets=${targets}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve publication mode
         id: publish
@@ -99,6 +111,7 @@ jobs:
 
       - name: Compute image matrix
         id: plan
+        if: steps.ci.outputs.targets_list != 'macos:homebrew'
         uses: feelpp/ci-matrix-planner@v1
         with:
           config-path: .github/plan-ci.json
@@ -107,6 +120,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Ensure matrix is not empty
+        if: steps.plan.outcome == 'success'
         shell: bash
         env:
           MATRIX_JSON: ${{ steps.plan.outputs.matrix_json }}
@@ -125,7 +139,7 @@ jobs:
       - name: Debug planner output
         shell: bash
         run: |
-          echo "message: ${{ steps.directives.outputs.message }}"
+          echo "directive_source: ${{ steps.plan.outputs.directive_source }}"
           echo "publish_images: ${{ steps.publish.outputs.publish }}"
           echo "matrix_json: ${{ steps.plan.outputs.matrix_json }}"
           echo "enabled_jobs_json: ${{ steps.plan.outputs.enabled_jobs_json }}"

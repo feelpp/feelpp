@@ -35,29 +35,30 @@ Current Python namespaces:
 - `feelpp.ops.common`
 - `feelpp.ops.dev`
 
-Scaffolded sibling namespaces:
-
-- `feelpp.simulate`
-
 Planned later namespaces:
 
 - `feelpp.dataset`
 
-Bootstrap:
+## Run a first simulation
+
+The [`feelpp-cli` launcher](cli/README.md) provides `fpp` and the example
+catalog in `feelpp.simulate`. From the Feel++ repository root, install it
+separately with `uv tool install ./ops/cli`. Install `feelpp-ops` only if you
+also need the maintenance commands.
+
+## Development
+
+From the repository root, use the locked Ops environment. CI Ops runs the same
+test command with Python 3.11. The `test` extra includes pytest.
 
 ```bash
-python3 -m venv .venv-ops
-. .venv-ops/bin/activate
-pip install -e ops
-fpp-pkg --help
-fpp-version --help
+uv sync --project ops --locked --python 3.11 --extra test
+uv run --project ops --locked --python 3.11 --extra test fpp-pkg --help
+uv run --project ops --locked --python 3.11 --extra test fpp-version --help
+uv run --project ops --locked --python 3.11 --extra test python -m pytest -q ops/tests
 ```
 
-Run the `ops` test suite with `pytest`:
-
-```bash
-pytest -q ops/tests
-```
+Activate `ops/.venv` to run the commands below directly in your shell.
 
 `fpp-version` uses the repository root [`feelpp.version.cmake`](../feelpp.version.cmake)
 as the upstream source of truth and per-component `package_revision` metadata from
@@ -153,14 +154,14 @@ CI-oriented Docker generation. Use:
 fpp-pkg image targets
 fpp-pkg image bake --target ubuntu:noble
 fpp-pkg image bake --target debian:trixie
-fpp-pkg image bake --target spack:openmpi
+fpp-pkg image bake --target spack:openmpi5
 ```
 
 for repo-owned OCI planning and bake-file generation, and:
 
 ```bash
 fpp-spack image targets
-fpp-spack image bake --target spack:openmpi
+fpp-spack image bake --target spack:openmpi5
 ```
 
 to generate a bake-ready Docker context and `docker-bake.json` file under the
@@ -168,5 +169,22 @@ packaging job root. The generated target is keyed by the `images` profile in
 [`.github/plan-ci.json`](../.github/plan-ci.json) so OCI image generation stays
 aligned across Ubuntu, Debian, and Spack targets.
 
+The default Spack image and full CI build use OpenMPI 5. See the
+[Spack CI inputs](../packaging/spack/README.md#selecting-a-spack-ci-build)
+for component builds and the explicit OpenMPI 4 target.
+
 The Python tooling in `ops/` should stay source-only. Generated artifacts such
 as `.pytest_cache`, `__pycache__`, and `*.egg-info` must not be kept here.
+
+## Select the macOS core check
+
+The [Homebrew workflow](../.github/workflows/ci-homebrew.yml) builds the native
+Feel++ core. CI Ops validates the tooling and packaging metadata.
+Use `targets=macos:homebrew` and `only=feelpp` on separate lines in a commit
+message or PR body. The [Homebrew CI guide](../packaging/homebrew/ci/README.md)
+shows the full selection, PR precedence and local verification steps.
+
+The shared planner resolves the target names in `profiles.ci.targets`.
+`feelpp.ops.ci.workflow_plan` separates the native `run_homebrew_core` flag
+before looking up Linux rows in `profiles.ci.imageCatalogProfile`. This keeps
+macOS out of the OCI catalog and preserves the Linux matrices in a mixed request.

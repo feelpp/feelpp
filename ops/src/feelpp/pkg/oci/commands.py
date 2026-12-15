@@ -133,7 +133,7 @@ def _add_image_generation_arguments(
     parser.add_argument(
         "--target",
         required=True,
-        help="Image target from .github/plan-ci.json, for example ubuntu:noble or spack:openmpi",
+        help="Image target from .github/plan-ci.json, for example ubuntu:noble or spack:openmpi5",
     )
     parser.add_argument(
         "--base-image",
@@ -196,7 +196,7 @@ def _add_image_generation_arguments(
         parser.add_argument(
             "--environment",
             default=None,
-            help="Override the repository-owned Spack environment name, for example cpu/openmpi",
+            help="Override the repository-owned Spack environment name, for example cpu/openmpi5",
         )
         parser.add_argument(
             "--spack-ref",

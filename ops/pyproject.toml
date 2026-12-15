@@ -53,13 +53,13 @@ include = [
     "feelpp.ops.*",
     "feelpp.pkg",
     "feelpp.pkg.*",
-    "feelpp.simulate",
-    "feelpp.simulate.*",
 ]
 namespaces = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Exercise the separate launcher in the existing ops test suite.
+pythonpath = ["cli/src"]
 
 [tool.feelpp-ops.releaseNotes.publications.hal]
 collections = ["FEEL", "CEMOSIS"]

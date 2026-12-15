@@ -1,0 +1,157 @@
+{
+  "release": "v0.112.0",
+  "source": "https://github.com/feelpp/feelpp/releases/tag/v0.112.0",
+  "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
+  "registry": "ghcr.io/feelpp/feelpp",
+  "platform": "linux/amd64",
+  "profiles": {
+    "noble": {
+      "target": "ubuntu:noble",
+      "version": "24.04",
+      "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
+      "docker": "noble-v0.112.0",
+      "digest": "sha256:72273ed482e3fa5fd02b943fd42812db63b8f763687b0c4265f0e80326a08015",
+      "bytes": 2809452143,
+      "scope": "distribution",
+      "apt": "http://apt.feelpp.org/ubuntu/noble",
+      "package": "0.112.0-1",
+      "sif": "feelpp-noble-v0.112.0.sif",
+      "sif_tag": "noble-v0.112.0-sif",
+      "sif_sha256": "3a7ea36bdf82c904b6dcc4e856a0db951c73c01d7057b6975eba089ad6f3e7d2",
+      "sif_bytes": 2813968384
+    },
+    "resolute": {
+      "target": "ubuntu:resolute",
+      "version": "26.04",
+      "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
+      "docker": "resolute-v0.112.0",
+      "digest": "sha256:b1a27f5387f5c2bf3db3fe31833395a19647240fd871c229c41b255ff6eaa159",
+      "bytes": 2743602181,
+      "scope": "distribution",
+      "apt": "http://apt.feelpp.org/ubuntu/resolute",
+      "package": "0.112.0-1",
+      "sif": "feelpp-resolute-v0.112.0.sif",
+      "sif_tag": "resolute-v0.112.0-sif",
+      "sif_sha256": "2c747489f77788a292d1d990f2e162280cab7a1c9aa8e5bc250f0e337843b4e3",
+      "sif_bytes": 2754207744
+    },
+    "trixie": {
+      "target": "debian:trixie",
+      "version": "13",
+      "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
+      "docker": "trixie-v0.112.0",
+      "digest": "sha256:ec77378ec9612b512e44a11626e0a910daf38def9e385676b5ed0aa42b0684a0",
+      "bytes": 2824421862,
+      "scope": "distribution",
+      "apt": "http://apt.feelpp.org/debian/trixie",
+      "package": "0.112.0-1",
+      "sif": "feelpp-trixie-v0.112.0.sif",
+      "sif_tag": "trixie-v0.112.0-sif",
+      "sif_sha256": "a640fafaf6ac55be1d2f05286e43c12951bd164e8f1f65e8cc7181892c7329bc",
+      "sif_bytes": 2838421504
+    },
+    "openmpi5": {
+      "target": "spack:openmpi5",
+      "version": "5",
+      "commit": "11fc3d2e60dc1b39369b4b59e6a83fb9b5c3ae28",
+      "docker": "spack-openmpi5-sha-11fc3d2",
+      "digest": "sha256:b6469f2c910c3135c85be08226d80813b181e68e4c94a5092dbce08d6d0f2f43",
+      "bytes": 9463456341,
+      "scope": "full",
+      "sif": "feelpp-v0.112.0-openmpi5.sif"
+    },
+    "mpich": {
+      "target": "spack:mpich",
+      "version": "3.4.3",
+      "commit": "02aafe38d70912de5ae72e48c0a4a3a07a5ffde9",
+      "docker": "spack-mpich-sha-02aafe3",
+      "digest": "sha256:e9175f265236e36cc499cdbbd3a5ceae9ab037cc6ae2e8f7102c9e719f6afff4",
+      "bytes": 1502369055,
+      "scope": "core",
+      "sif": "feelpp-mpich-02aafe3.sif"
+    }
+  },
+  "examples": {
+    "solid cantilever": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/cantilever/cantilever.cfg",
+      "directory": "toolboxes/solid/cantilever",
+      "native_options": {
+        "noble": ["--solid.pc-type=lu"]
+      },
+      "packages": [
+        "feelpp-toolboxes-solid",
+        "feelpp-toolboxes-data"
+      ]
+    },
+    "solid le1": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/NAFEMS-LE1/le1.cfg",
+      "directory": "toolboxes/solid/NAFEMS/le1/P1G1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"]
+    },
+    "fluid cfd1": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_fluid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/fluid/cases/TurekHron/cfd1.cfg",
+      "directory": "toolboxes/fluid/TurekHron/cfd1/P2P1G1",
+      "packages": ["feelpp-toolboxes-fluid", "feelpp-toolboxes-data"]
+    },
+    "fluid cfd3-start": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_fluid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/fluid/cases/TurekHron/cfd3.cfg",
+      "options": ["--ts.time-final=0.1"],
+      "directory": "toolboxes/fluid/TurekHron/cfd3/P2P1G1",
+      "packages": ["feelpp-toolboxes-fluid", "feelpp-toolboxes-data"]
+    },
+    "cfpdes bratu": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_coefficientformpdes",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/coefficientformpdes/cases/bratu/square/bratu.cfg",
+      "directory": "toolboxes/coefficientformpdes/bratu/square",
+      "packages": ["feelpp-toolboxes-coefficientformpdes", "feelpp-toolboxes-data"]
+    },
+    "cfpdes advection-skew": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_coefficientformpdes",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/coefficientformpdes/cases/adr/FrancaValentin/advection_skew.cfg",
+      "directory": "toolboxes/coefficientformpdes/adr/FrancaValentin/advection_skew/case1",
+      "packages": ["feelpp-toolboxes-coefficientformpdes", "feelpp-toolboxes-data"]
+    },
+    "heat thermo2d": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_heat",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/heat/cases/thermo2d/thermo2d.cfg",
+      "directory": "toolboxes/heat/thermo2d/P1G1",
+      "packages": ["feelpp-toolboxes-heat", "feelpp-toolboxes-data"]
+    },
+    "electric quarter-turn": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_electric",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/electric/cases/quarter-turn/2d.cfg",
+      "directory": "toolboxes/electric/quarter-turn/2d",
+      "packages": ["feelpp-toolboxes-electric", "feelpp-toolboxes-data"]
+    },
+    "thermoelectric test": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_thermoelectric",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/thermoelectric/cases/test/test-thermoelectric.cfg",
+      "directory": "toolboxes/thermoelectric/test",
+      "packages": ["feelpp-toolboxes-thermoelectric", "feelpp-toolboxes-data"]
+    },
+    "heatfluid cavity": {
+      "profiles": ["noble", "resolute", "trixie"],
+      "program": "feelpp_toolbox_heatfluid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/heatfluid/cases/NaturalConvection/cavity/2d_laminar.cfg",
+      "directory": "toolboxes/heatfluid/NaturalConvection/cavity/2d_laminar",
+      "packages": ["feelpp-toolboxes-heatfluid", "feelpp-toolboxes-data"]
+    }
+  }
+}
