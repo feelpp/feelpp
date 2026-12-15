@@ -133,6 +133,55 @@ output directory for a full run. Both this example and thermo2d write a time
 series. FSI, HDG, Maxwell and Multifluid require additional builds or
 data outside the distribution catalog.
 
+## Find examples by toolbox
+
+Start with `fpp list solid` to see which examples the launcher can run.
+Use `fpp solid scan` (or `fpp scan solid`) to find more input files. From
+inside a checkout it scans that repository. Elsewhere it looks under
+`$FEELPP_DATADIR/testcases/toolboxes` (by default
+`/usr/share/feelpp/data/testcases/toolboxes`).
+
+To scan both public repositories without a checkout, use GitHub CLI
+(`gh`, signed in to github.com). Only `--online` contacts GitHub. It reads
+the file names and Git object IDs at two fixed commits. An incomplete
+listing stops the scan before any selection is saved.
+
+```bash
+fpp list solid
+fpp solid scan --online
+fpp solid scan --online --add pendulum2D
+fpp list solid --all
+```
+
+To work offline, pass the path to either checkout or both. You can also
+point to the `toolboxes` directory in a checkout.
+
+```bash
+fpp scan solid --feelpp ./feelpp --toolbox ./toolbox
+fpp scan solid --toolbox ./toolbox --add toolbox:pendulum2D/pendulum2D.cfg
+fpp scan solid --toolbox ./toolbox --json
+```
+
+The scan reports one row per CFG. Several run variants may share a CFG.
+A `catalog-path` matches a path in the packaged catalog. Check the installed
+options with `fpp run solid cantilever --dry-run` for the beam example.
+A `candidate` needs a model and runtime check. The Solid point force is a
+`diagnostic` because the released driver ignores that load.
+
+A scan is read-only unless you pass `--add`. Select the exact key shown
+in the scan or a unique file name without `.cfg`. Selections are local
+bookmarks. They appear with `list --all` and never change `fpp run` or
+`fpp catalog`. Scanning does not run code, fetch meshes or submit jobs.
+
+Each selection stores the source directory or commit, the CFG path and
+an input fingerprint under `$XDG_DATA_HOME/feelpp/examples` (by default
+`~/.local/share/feelpp/examples`). A later scan marks a selection
+`changed` if a sibling CFG, JSON, GEO or MSH file changed. Use `--add`
+again to refresh it. The fingerprint covers regular files in that
+directory only. It excludes external meshes, linked files and nested
+directories. The JSON output includes the local path when scanning a
+checkout. Review it before sharing.
+
 ## Check the environment and use Slurm
 
 `fpp info` checks for the native solver and case files, the Docker engine and
@@ -171,5 +220,10 @@ Docker is available for local runs only.
 For a new release, check the selected targets in `.github/plan-ci.json`, the
 published package versions, the OCI manifest digests and the SIF layer digests.
 Copy the global CFG `directory` into each example and run the catalog test.
-Keep post-release images tied to their own commits. Only enable an example for
-a profile after checking its executable and case files there.
+Keep post-release images tied to their own commits.
+
+The online scan uses the solver commit in `release.json` and the
+[manual snapshot](https://github.com/feelpp/toolbox/commit/d63ee06fe24ce720903b77b01998411afc43d284)
+in `_discovery.py`. Check the scan against local checkouts of both commits
+when updating either pin. Only enable an example for a profile after
+checking its executable and case files there.

@@ -17,11 +17,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _slurm
+from . import _discovery, _index, _slurm
 
 Record = dict[str, Any]
 
@@ -480,8 +481,62 @@ def run(data: Record, args: argparse.Namespace) -> int:
     return _execute(launch, verbose=args.verbose, check=False).returncode
 
 
+def _list_examples(data: Record, args: argparse.Namespace) -> None:
+    saved = _index.saved(args.toolbox) if args.all else []
+    keys = [key for key in data["examples"] if not args.toolbox or key.split()[0] == args.toolbox]
+    for key in keys:
+        print("fpp run " + key)
+    if not keys:
+        print(f"No packaged commands for {args.toolbox}.")
+    for case in saved:
+        print(f"Saved CFG  {case.model}  {case.key}  ({case.origin})")
+
+
+def _scan(data: Record, args: argparse.Namespace) -> None:
+    cases = _discovery.scan(
+        args.toolbox,
+        feelpp=args.feelpp,
+        toolbox=args.manual,
+        online=args.online,
+        commit=data["commit"],
+    )
+    snapshots = {(c.origin, c.key): c.fingerprint for c in _index.saved(args.toolbox)}
+    if args.add is not None:
+        added = _index.add(cases, args.add)
+        snapshots[added.origin, added.key] = added.fingerprint
+        print(f"Saved {added.key}. See 'fpp list {args.toolbox} --all'.", file=sys.stderr)
+
+    # A matching path does not prove that the local inputs match the installed case.
+    packaged = {
+        example["config"].removeprefix("/usr/share/feelpp/data/testcases/")
+        for example in data["examples"].values()
+    }
+    rows = []
+    for case in cases:
+        status = "candidate"
+        if case.repo == "feelpp" and case.cfg in packaged:
+            status = "catalog-path"
+        if (
+            data["release"] == "v0.112.0"
+            and case.cfg == "toolboxes/solid/cases/point-force/point_force.cfg"
+        ):
+            status = "diagnostic"
+        previous = snapshots.get((case.origin, case.key))
+        state = None
+        if previous is not None:
+            state = "saved" if previous == case.fingerprint else "changed"
+        rows.append(dict(asdict(case), key=case.key, status=status, index=state))
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return
+    for row in rows:
+        label = f"  [{row['index']}]" if row["index"] else ""
+        print(f"{row['status']:13} {row['key']}{label}")
+    print(f"\n{len(rows)} CFG files. See 'fpp list {args.toolbox}' for runnable commands.")
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Inspect local tools, list cases, export the catalog or run a packaged simulation.
+    """Inspect tools, discover inputs, export the catalog or run a packaged simulation.
 
     Parameters
     ----------
@@ -502,7 +557,29 @@ def main(argv: list[str] | None = None) -> int:
     data = catalog()
     parser = argparse.ArgumentParser(prog="fpp", description="Run examples supplied with Feel++.")
     commands_parser = parser.add_subparsers(dest="action", required=True)
-    commands_parser.add_parser("list", help="list example commands")
+    models = ", ".join(_discovery.TOOLBOXES)
+    listing = commands_parser.add_parser("list", help="list packaged commands by toolbox")
+    listing.add_argument(
+        "toolbox", nargs="?", metavar="TOOLBOX", choices=_discovery.TOOLBOXES, help=models
+    )
+    listing.add_argument("--all", action="store_true", help="also show locally saved CFG files")
+    scan = commands_parser.add_parser(
+        "scan",
+        allow_abbrev=False,
+        help="discover example inputs, e.g. 'fpp solid scan'",
+        description="Find CFG files in a checkout or installed data without running them.",
+        epilog="Try 'fpp solid scan --online' or 'fpp scan solid --toolbox ./toolbox'.",
+    )
+    scan.add_argument("toolbox", metavar="TOOLBOX", choices=_discovery.TOOLBOXES, help=models)
+    scan.add_argument("--feelpp", type=Path, metavar="DIR", help="local feelpp/feelpp checkout")
+    scan.add_argument(
+        "--toolbox", dest="manual", type=Path, metavar="DIR", help="local feelpp/toolbox checkout"
+    )
+    scan.add_argument("--online", action="store_true", help="read both pinned GitHub trees with gh")
+    scan.add_argument(
+        "--add", metavar="KEY", help="save a displayed key or unique CFG stem locally"
+    )
+    scan.add_argument("--json", action="store_true", help="print paths, origins and input hashes")
     commands_parser.add_parser("info", help="check local runtimes, case data and Slurm clients")
     commands_parser.add_parser("catalog", help="print the release catalog as JSON")
     launch = commands_parser.add_parser("run", help="run a case, e.g. 'fpp run solid cantilever'")
@@ -525,18 +602,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     launch.add_argument("--profile", choices=data["profiles"], help="choose the distribution")
     _slurm.add_options(launch)
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) >= 2 and argv[0] in _discovery.TOOLBOXES and argv[1] in ("scan", "list"):
+        argv = [argv[1], argv[0], *argv[2:]]
     args = parser.parse_args(argv)
     if args.action == "info":
         _info(data)
-        return 0
-    if args.action == "list":
-        for key in data["examples"]:
-            print("fpp run " + key)
         return 0
     if args.action == "catalog":
         print(json.dumps(data, indent=2))
         return 0
     try:
+        if args.action == "list":
+            _list_examples(data, args)
+            return 0
+        if args.action == "scan":
+            _scan(data, args)
+            return 0
         return run(data, args)
     except (OSError, ValueError, EOFError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
