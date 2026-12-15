@@ -18,6 +18,55 @@ class WorkflowPlanTests(unittest.TestCase):
     def setUp(self) -> None:
         self.config = _load_config()
 
+    def test_homebrew_runs_only_the_native_core(self) -> None:
+        """The shared planner must recognize the target without creating an image."""
+        target = "macos:homebrew"
+        profiles = self.config["profiles"]
+        for cfg in (self.config, profiles["ci"]):
+            self.assertIn(target, cfg["targets"])
+            self.assertNotIn(target, cfg["defaults"]["targets"])
+            self.assertNotIn(target, cfg["fullBuild"]["targets"])
+        self.assertNotIn(target, profiles["images"]["catalog"])
+        self.assertNotIn(target, profiles["packaging"]["catalog"])
+
+        outputs = compute_workflow_plan(
+            config=self.config, mode="components", targets=[target], enabled_jobs=["feelpp"]
+        )
+        self.assertEqual(outputs["run_homebrew_core"], "true")
+        for job in ("feelpp", "testsuite", "quickstart", "toolboxes", "mor", "full"):
+            self.assertEqual(outputs[f"run_{job}"], "false")
+            matrix = "component" if job == "feelpp" else job
+            self.assertEqual(json.loads(outputs[f"{matrix}_matrix_json"]), {"include": []})
+        self.assertEqual(json.loads(outputs["warnings_json"]), [])
+
+    def test_homebrew_respects_job_filters_and_full_mode(self) -> None:
+        """A skipped core or an unsupported selection must never start another build."""
+        for mode, jobs in (
+            ("components", []),
+            ("components", ["quickstart", "testsuite", "toolboxes", "mor"]),
+            ("full", ["feelpp-full"]),
+            ("full", ["feelpp"]),
+        ):
+            with self.subTest(mode=mode, jobs=jobs):
+                outputs = compute_workflow_plan(
+                    config=self.config, mode=mode, targets=["macos:homebrew"], enabled_jobs=jobs
+                )
+                self.assertEqual(outputs["run_homebrew_core"], "false")
+                self.assertEqual(outputs["run_feelpp"], "false")
+                self.assertEqual(outputs["run_full"], "false")
+                self.assertIn("supports only the feelpp component", outputs["warnings_json"])
+
+    def test_homebrew_preserves_linux_jobs_in_a_mixed_request(self) -> None:
+        """Adding the native target must leave all Linux matrices and job flags intact."""
+        options = dict(config=self.config, mode="components", enabled_jobs=["feelpp", "quickstart"])
+        targets = ["ubuntu:noble", "spack:openmpi"]
+        linux = compute_workflow_plan(targets=targets, **options)
+        mixed = compute_workflow_plan(targets=[*targets, "macos:homebrew"], **options)
+        self.assertEqual(linux["run_homebrew_core"], "false")
+        self.assertEqual(mixed["run_homebrew_core"], "true")
+        for key in linux.keys() - {"requested_targets_json", "run_homebrew_core"}:
+            self.assertEqual(mixed[key], linux[key], key)
+
     def test_components_mode_reroutes_spack_to_full(self) -> None:
         outputs = compute_workflow_plan(
             config=self.config,
@@ -34,6 +83,17 @@ class WorkflowPlanTests(unittest.TestCase):
         self.assertEqual(outputs["run_toolboxes"], "true")
         self.assertEqual(outputs["run_mor"], "true")
         self.assertEqual(outputs["run_full"], "true")
+
+    def test_existing_ci_catalog_key_still_resolves_linux_rows(self) -> None:
+        """Older plans using matrixCatalogProfile must keep their image metadata."""
+        ci = self.config["profiles"]["ci"]
+        ci["matrixCatalogProfile"] = ci.pop("imageCatalogProfile")
+        outputs = compute_workflow_plan(
+            config=self.config, mode="components", targets=["ubuntu:noble"], enabled_jobs=["feelpp"]
+        )
+        self.assertEqual(outputs["run_homebrew_core"], "false")
+        rows = json.loads(outputs["component_matrix_json"])["include"]
+        self.assertEqual([row["oci_dist"] for row in rows], ["ubuntu-24.04"])
 
     def test_full_mode_uses_full_capable_targets_only(self) -> None:
         outputs = compute_workflow_plan(
