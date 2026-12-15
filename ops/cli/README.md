@@ -108,6 +108,31 @@ The launcher asks before downloading an image and never installs APT packages.
 If preparation is needed in a non-interactive shell, it prints the setup
 commands and exits with status 2. A completed launch returns the solver status.
 
+## Choose another example
+
+Use `fpp list` to see the exact commands supported by this installation.
+Each case uses the output directory from its own CFG under `./feelppdb`.
+Add `--dry-run` to inspect the executable, configuration and destination first.
+
+| Command | Example |
+| --- | --- |
+| `fpp run solid cantilever` | Bending of a clamped beam |
+| `fpp run solid le1` | NAFEMS LE1 plate |
+| `fpp run fluid cfd1` | Steady flow around a cylinder |
+| `fpp run fluid cfd3-start` | First 0.1 s of transient flow with mesh adaptation |
+| `fpp run cfpdes bratu` | Bratu equation on a square |
+| `fpp run cfpdes advection-skew` | Skew advection |
+| `fpp run heat thermo2d` | Transient heat transfer |
+| `fpp run electric quarter-turn` | Potential in a quarter turn |
+| `fpp run thermoelectric test` | Joule heating in two conductors |
+| `fpp run heatfluid cavity` | Natural convection in a cavity |
+
+The CFD3 example sets `--ts.time-final=0.1` for a short demonstration.
+The installed CFG still specifies 10 s for the full benchmark. Use a separate
+output directory for a full run. Both this example and thermo2d write a time
+series. FSI, HDG, Maxwell and Multifluid require additional builds or
+data outside the distribution catalog.
+
 ## Check the environment and use Slurm
 
 `fpp info` checks for the native solver and case files, the Docker engine and
