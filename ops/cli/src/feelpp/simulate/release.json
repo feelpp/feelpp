@@ -96,6 +96,322 @@
       "directory": "toolboxes/solid/NAFEMS/le1/P1G1",
       "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"]
     },
+    "solid csm1": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/TurekHron/csm1.cfg",
+      "directory": "toolboxes/solid/TurekHron/csm1/P2G1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"]
+    },
+    "solid csm2": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/TurekHron/csm2.cfg",
+      "directory": "toolboxes/solid/TurekHron/csm2/P2G1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"]
+    },
+    "solid csm3": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/TurekHron/csm3.cfg",
+      "directory": "toolboxes/solid/TurekHron/csm3/P1G1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"]
+    },
+    "solid le10": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/NAFEMS-LE10/le10.cfg",
+      "directory": "toolboxes/solid/NAFEMS/le10/P1G1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"]
+    },
+    "solid pendulum-2d": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/pendulum2D/pendulum2D.cfg",
+      "directory": "toolboxes/solid/pendulum2D",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b20f6df2db54981c18bba84",
+        "sha256": "ce32dd5f675d94cabff16a55256e0aa34753d3d4076b5ca59d71dcb8d5162a56",
+        "bytes": 57938,
+        "files": {
+          "pendulum2D.cfg": "d961a195ef7a348cc5fe004d9e4d1a138399a72322f5486f820660e5bfa48113",
+          "pendulum2D.geo": "70327d19b588c24511c728493a1a02ffcbc366b22728bddd9945ccc203b070ae",
+          "pendulum2D.json": "e56b1510bafa4b43e1fbd2ad487d4eac3fe5a455c7ea382eca879b13437ab4f6"
+        }
+      }
+    },
+    "solid pendulum-3d-start": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/pendulum3D/pendulum3D.cfg",
+      "directory": "toolboxes/solid/pendulum3D",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu", "--ts.time-final=0.031"],
+      "input_archive": {
+        "file": "6b20f6e02db54981c18bba93",
+        "sha256": "8dfce55f1cb43e39be929f2e43e05b29232687d0b849cfd78dc65f44958d54c0",
+        "bytes": 134986,
+        "files": {
+          "pendulum3D.cfg": "e64ad4d14d0ca674df491b994770c066cc3c0577123c9ba5a2e4b430f53355ab",
+          "pendulum3D.geo": "4b9731db05ebbfdcf7f793c31bcb05ec4a1f513a32f7b37d0ac8a9331f79c724",
+          "pendulum3D.json": "1d141d89dd2285a5da214a94235a6a11303730c53482e248f063dc90a740698d"
+        }
+      }
+    },
+    "solid ribs": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/ribs/disk.cfg",
+      "directory": "toolboxes/solid/ribs/disk2/P1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b20f6e02db54981c18bbaa3",
+        "sha256": "6d2b4dd6de8bf0da863ad7ba1995e7ee878d91b8bbfe114dfffa909b20bbf30d",
+        "bytes": 3479691,
+        "files": {
+          "disk.cfg": "96c99f303a3c386055c1cc5897caf04744e5889e2bd326f6e94d6fb4c8620c24",
+          "disk.json": "ecb38306e326d03229e71ad567b24f28f07eff4925f22032b6d85f1e9f9b614e"
+        }
+      }
+    },
+    "solid sensor": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/sensor/sensor.cfg",
+      "directory": "toolboxes/solid/sensor/P1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b20f6e12db54981c18bbab3",
+        "sha256": "32f91630250b446f2da0f87128247c0de2403a2db9a59aad5da04f1d1438a39c",
+        "bytes": 725643,
+        "files": {
+          "sensor.cfg": "20395307c177d93c30568ba6c49893e15c7fedfeabc89bdea77ee00a06748e2d",
+          "sensor.json": "2a8b462215df31eeea6451d5bcfe62bf8a110c4d1d5f83c1ec0a4b7582ef702d"
+        }
+      }
+    },
+    "solid sheet-rounded": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/sheet-rounding/T9.cfg",
+      "directory": "toolboxes/solid/sheet-rounding/T9_3/P2",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b20f6e12db54981c18bbac3",
+        "sha256": "0ac608129e3bd9582ee807e2ade29047ad555eb892c4f7c7d8f5c6a33a65c2db",
+        "bytes": 1390127,
+        "files": {
+          "T9.cfg": "babe0f8909bf441cd640fa3b0405283a33f55f3d3d77bc3687d2920927814c87",
+          "T9.json": "691729e9da897a57a59d0277eac9427ad25a6b26dd43dfae24b72f2b61d57329",
+          "T9_1.geo": "ba86ca89b612c8399b4f1d1e286c135dcbe840b39c5ef33279d98bfc6997b089",
+          "T9_3.geo": "f03f9f50cf9acc8823a6a38fc1f1991faf92afad1aaa12f55d76baf92287f266"
+        }
+      }
+    },
+    "solid sheet-sharp": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/sheet-rounding/T9.cfg",
+      "directory": "toolboxes/solid/sheet-rounding/T9_1/P2",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu", "--solid.mesh.filename=$cfgdir/T9_1.geo"],
+      "input_archive": {
+        "file": "6b20f6e12db54981c18bbad2",
+        "sha256": "347b6b1f02b744a8d36328919ef4c5f70b5ed440a553992356afd076aa9dad60",
+        "bytes": 1358739,
+        "files": {
+          "T9.cfg": "babe0f8909bf441cd640fa3b0405283a33f55f3d3d77bc3687d2920927814c87",
+          "T9.json": "691729e9da897a57a59d0277eac9427ad25a6b26dd43dfae24b72f2b61d57329",
+          "T9_1.geo": "ba86ca89b612c8399b4f1d1e286c135dcbe840b39c5ef33279d98bfc6997b089",
+          "T9_3.geo": "f03f9f50cf9acc8823a6a38fc1f1991faf92afad1aaa12f55d76baf92287f266"
+        }
+      }
+    },
+    "solid solenoid": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/Solenoid/sol.cfg",
+      "directory": "toolboxes/solid/Solenoid",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"]
+    },
+    "solid spring": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/spring/spring.cfg",
+      "directory": "toolboxes/solid/spring",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b210d502db54981c18bbaf3",
+        "sha256": "9889d4a32ebaa3b231fe2385f5756930b14cc8320b6f4482543dd6fe6c53b811",
+        "bytes": 884852,
+        "files": {
+          "spring.cfg": "3ce8c8b6ff5450ec07834c232ec0258605eecdf1f9b33152c0741e63ba44c92c",
+          "spring.json": "7821df196b55580c4ed47e2015d19397136e536cde06f9a0e3d5b117610fccb4"
+        }
+      }
+    },
+    "solid suspension": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/suspension/suspension.cfg",
+      "directory": "toolboxes/solid/suspension/P1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu", "--case.discretization=P1"],
+      "input_archive": {
+        "file": "6b210d502db54981c18bbb03",
+        "sha256": "38a1b2fc62a7bab25790ab7db4f94644d980bcd77e0d9777d58ecbb2ea6b1805",
+        "bytes": 574775,
+        "files": {
+          "suspension.cfg": "1caae4eeea80ccf303cfddc9f7fdc0ba6b00a7a33c0c13f3c7c70eb40480050d",
+          "suspension.json": "14fdff9eec61733a8f78863feae916eb1cf0908e2bc41b70f3962c8d2aa4a302"
+        }
+      }
+    },
+    "solid t-beam": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/t-beam/beam.cfg",
+      "directory": "toolboxes/solid/t-beam/P1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b210d512db54981c18bbb13",
+        "sha256": "b761a7e9b1dbbae83524e410b8f8ab3ff65be40aafaec4761d97995e78a5b333",
+        "bytes": 2193835,
+        "files": {
+          "beam.cfg": "50ca81856c1389438276894674edbf013ecda6a04d8a2bbc94d86255b6d48dac",
+          "beam.geo": "dab18554cbe86a69f959f999d9989f93654aaea66848de2b2c0b3efc16b7eed7",
+          "beam.json": "6f7a629d4c68470491f291bdb7068ea214e90eba54dc41e38f974b7da196b0b0"
+        }
+      }
+    },
+    "solid torsion": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/solid/cases/torsionbar/torsionbar.cfg",
+      "directory": "toolboxes/solid/torsionbar",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu", "--solve-quasi-static.variable-step=0.1"]
+    },
+    "solid vierendeel": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/vierendeel-truss/Plate.cfg",
+      "directory": "toolboxes/solid/vierendeel-truss/Plate/P2",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": ["--solid.pc-type=lu"],
+      "input_archive": {
+        "file": "6b210d522db54981c18bbb33",
+        "sha256": "294cf060beb9401e3317e503bcd901be247576a29c84d2cfe2935dc974061821",
+        "bytes": 1383733,
+        "files": {
+          "Plate.cfg": "2f0cc2d0a9e17855990ecd4c76193cb1320540358fbab4c9f1e1b05574a2edb8",
+          "Plate.geo": "015b00b1a29c05ecc80130355522b6cd64f0b4e66fe7e02c89dbda247073c703",
+          "Plate.json": "01108b29d9165372945a15364db91a5e57447d4a295b7dee2d925060d6fb380d"
+        }
+      }
+    },
+    "solid winch": {
+      "profiles": [
+        "noble",
+        "resolute",
+        "trixie"
+      ],
+      "program": "feelpp_toolbox_solid",
+      "config": "toolboxes/modules/csm/examples/rotating-winch/biele.cfg",
+      "directory": "toolboxes/solid/rotating-winch/biele/P1",
+      "packages": ["feelpp-toolboxes-solid", "feelpp-toolboxes-data"],
+      "options": [
+        "--solid.pc-type=lu",
+        "--case.discretization=P1",
+        "--solve-quasi-static.variable-step=0.001",
+        "--solid.json.merge_patch={\"Parameters\":{\"rotation\":{\"value\":\"0.003\"}}}",
+        "--solid.snes-line-search-type=basic",
+        "--solid.snes-maxit=20"
+      ],
+      "input_archive": {
+        "file": "6b210d522db54981c18bbb42",
+        "sha256": "c833b1e5dd204ee918a189764cedcf029979fb1670d3b1f738561974b9e25cb0",
+        "bytes": 1077541,
+        "files": {
+          "biele.cfg": "afb10ec552303dd4058cae26b07c90115fbea9610fd5b333857c4014d58f0691",
+          "biele.json": "b1a6b82ca8711390ff6d9ec7a3f484cca60dec497b28ad5ed87d1a930567007c"
+        }
+      }
+    },
     "fluid cfd1": {
       "profiles": ["noble", "resolute", "trixie"],
       "program": "feelpp_toolbox_fluid",

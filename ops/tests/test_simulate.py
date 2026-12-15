@@ -56,6 +56,13 @@ def test_catalog_and_examples(capsys: pytest.CaptureFixture[str]) -> None:
             assert profile["docker"].endswith("-sha-" + profile["commit"][:7])
     assert len({case["directory"] for case in data["examples"].values()}) == len(data["examples"])
     for case in data["examples"].values():
+        if archive := case.get("input_archive"):
+            assert case["config"].startswith("toolboxes/modules/")
+            assert Path(case["config"]).name in archive["files"]
+            assert archive["bytes"] > 0
+            assert len(bytes.fromhex(archive["sha256"])) == 32
+            assert all(len(bytes.fromhex(digest)) == 32 for digest in archive["files"].values())
+            continue
         cfg = repo / case["config"].split("/testcases/")[1]
         assert cli._cfg_directory(cfg) == case["directory"]
         model = cfg.relative_to(repo / "toolboxes").parts[0]
@@ -84,9 +91,16 @@ def test_packaged_command(
             assert program in launch
         if key == "fluid cfd3-start":
             assert "--ts.time-final=0.1" in launch
+        elif key == "solid pendulum-3d-start":
+            assert "--ts.time-final=0.031" in launch
         else:
             assert not any(arg.startswith("--ts.time-final=") for arg in launch)
-        assert launch[launch.index("--config-file") + 1] == case["config"]
+        config = case["config"]
+        if "input_archive" in case:
+            root = destination if runtime == "native" else Path("/results")
+            config = str(root / "inputs" / Path(config).name)
+            assert "Girder file" in lines[0]
+        assert launch[launch.index("--config-file") + 1] == config
         expected = str(destination) if runtime == "native" else "/results"
         assert launch[launch.index("--directory") + 1] == expected
     assert not list(isolated.iterdir())

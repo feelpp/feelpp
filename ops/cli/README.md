@@ -69,7 +69,7 @@ fpp run solid cantilever --output ./another-run
 
 This writes directly under `./another-run/`, including the usual `np_1/`
 subdirectory. The launcher creates missing parents and refuses an existing
-case directory, even an empty one. Native execution reads the installed CFG.
+case directory, even an empty one. The native cantilever uses the installed CFG.
 For native runs, choose a path without spaces or shell characters, including
 its parent directories. The native expression compiler needs a simple path.
 The launcher checks it before creating the directory or submitting a job.
@@ -111,7 +111,8 @@ commands and exits with status 2. A completed launch returns the solver status.
 ## Choose another example
 
 Use `fpp list` to see the exact commands supported by this installation.
-Each case uses the output directory from its own CFG under `./feelppdb`.
+The default output follows the CFG under `./feelppdb`, with separate directories
+for study variants that share inputs.
 Add `--dry-run` to inspect the executable, configuration and destination first.
 
 | Command | Example |
@@ -132,6 +133,61 @@ The installed CFG still specifies 10 s for the full benchmark. Use a separate
 output directory for a full run. Both this example and thermo2d write a time
 series. FSI, HDG, Maxwell and Multifluid require additional builds or
 data outside the distribution catalog.
+
+## Run Solid studies
+
+Use `fpp list solid` to see the full list. For example, preview the 2D
+pendulum and then run it in a fresh directory.
+
+```bash
+fpp run solid pendulum-2d --dry-run
+fpp run solid pendulum-2d --output ./pendulum
+```
+
+In addition to the beam and LE1, the solver distribution supplies the
+inputs for these studies.
+
+| Command | Study |
+| --- | --- |
+| `fpp run solid le10` | NAFEMS LE10 |
+| `fpp run solid csm1` | Turek–Hron CSM1 |
+| `fpp run solid csm2` | Turek–Hron CSM2 |
+| `fpp run solid csm3` | Turek–Hron CSM3 |
+| `fpp run solid solenoid` | Solenoid |
+| `fpp run solid torsion` | Torsion bar with load increments of 0.1 |
+
+For the following studies, `fpp` downloads the public reference ZIP from
+[Girder](https://girder.math.unistra.fr/) and checks its size and SHA-256.
+It checks each selected input against the catalog and copies only those
+files into `inputs/` under the output directory. This happens before Slurm
+submission. The solver may still need network access for external meshes
+in the ribs, sensor, spring, suspension and winch studies.
+
+| Command | Study |
+| --- | --- |
+| `fpp run solid pendulum-2d` | 2D pendulum |
+| `fpp run solid pendulum-3d-start` | 3D pendulum through 0.03 s |
+| `fpp run solid ribs` | Ribbed disk |
+| `fpp run solid sensor` | Strain gauge |
+| `fpp run solid sheet-rounded` | T9 plate with a fillet |
+| `fpp run solid sheet-sharp` | T9 plate with a sharp corner |
+| `fpp run solid spring` | Spring |
+| `fpp run solid suspension` | Suspension with P1 elements |
+| `fpp run solid t-beam` | T-beam |
+| `fpp run solid vierendeel` | Vierendeel truss |
+| `fpp run solid winch` | Winch with P1 elements through 0.003 rad |
+
+To reuse the exact inputs from a downloaded ZIP, point `--inputs` to the
+directory containing the CFG and its sibling files. A preview skips the
+download and checks local inputs if supplied. For example, after unpacking
+the sharp T9 archive in the current directory, run
+
+```bash
+fpp run solid sheet-sharp --inputs ./inputs --dry-run
+```
+
+The two T9 commands select different geometries and write to separate
+directories. Use `--verbose` to see the solver options during a run.
 
 ## Find examples by toolbox
 
@@ -163,8 +219,10 @@ fpp scan solid --toolbox ./toolbox --json
 ```
 
 The scan reports one row per CFG. Several run variants may share a CFG.
-A `catalog-path` matches a path in the packaged catalog. Check the installed
-options with `fpp run solid cantilever --dry-run` for the beam example.
+A `catalog-path` lists each matching command, also available in the JSON
+`commands` array. The match uses the repository and path. Local edits to a
+scanned file do not change the inputs that the command selects. Use
+`fpp run solid cantilever --dry-run` to check the options for the beam.
 A `candidate` needs a model and runtime check. The Solid point force is a
 `diagnostic` because the released driver ignores that load.
 
@@ -192,7 +250,7 @@ submit a job, contact a registry or test access to compute nodes.
 Run the check after loading any modules you need. For a native installation
 outside `/usr`, put `feelpp_toolbox_solid` on `PATH` and check its version.
 Use `--runtime native` without `--profile` to select this installation explicitly.
-The launcher looks for the CFG below the same prefix in `share/feelpp/data`
+The launcher looks for installed CFGs below the same prefix in `share/feelpp/data`
 or in `FEELPP_DATADIR`. For a shared release image, set `FEELPP_SIF` to its
 path. The launcher checks its SHA-256 against the supported release images.
 

@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-"""Launch a packaged Feel++ example with native tools, Docker or Apptainer."""
+"""Launch a cataloged Feel++ example with native tools, Docker or Apptainer."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _discovery, _index, _slurm
+from . import _discovery, _index, _inputs, _slurm
 
 Record = dict[str, Any]
 
@@ -64,7 +64,7 @@ def _host_profile() -> str | None:
 def _native_ready(profile: Record, example: Record) -> bool:
     if not os.access(Path("/usr/bin") / example["program"], os.X_OK):
         return False
-    if not Path(example["config"]).is_file():
+    if "input_archive" not in example and not Path(example["config"]).is_file():
         return False
     installed = _probe(
         ["dpkg-query", "-W", r"-f=${db:Status-Status} ${Version}\n", *example["packages"]]
@@ -80,6 +80,9 @@ def _module_paths(example: Record) -> tuple[Path, Path] | None:
     executable = Path(binary).resolve()
     if not executable.is_file() or executable.parent == Path("/usr/bin"):
         return None  # The distribution packages must pass the version check.
+    if "input_archive" in example:
+        # The study CFG will be staged with the output, independently of this prefix.
+        return executable, Path(example["config"])
     prefix = executable.parent.parent
     data = Path(os.environ.get("FEELPP_DATADIR", prefix / "share/feelpp/data"))
     cfg = data / Path(example["config"]).relative_to("/usr/share/feelpp/data")
@@ -282,7 +285,14 @@ def commands(
         The output path cannot be represented by the selected runtime.
 
     """
-    args = [*example.get("options", []), "--config-file", example["config"], "--directory"]
+    config = example["config"]
+    options = example.get("options", [])
+    if "input_archive" in example:
+        root = output if runtime == "native" else Path("/results")
+        inputs = root / "inputs"
+        config = str(inputs / Path(config).name)
+        options = [opt.replace("$cfgdir/", str(inputs) + "/") for opt in options]
+    args = [*options, "--config-file", config, "--directory"]
     # The native expression compiler passes the case path through a shell.
     # Container solvers always see /results, regardless of the host path.
     if runtime == "native" and not all(c.isalnum() or c in "/._+-@%:,=" for c in str(output)):
@@ -391,10 +401,13 @@ def _info(data: Record) -> None:
     print(f"Feel++ {data['release']} | local checks")
     for key, example in data["examples"].items():
         print(key)
+        if "input_archive" in example:
+            print("  Inputs      verified on launch from Girder or --inputs DIR")
         if host in example["profiles"] and _native_ready(data["profiles"][host], example):
             native = f"ready ({host} packages)"
         elif paths := _module_paths(example):
-            native = f"{paths[0]} and CFG found (check version, use --runtime native)"
+            files = "solver" if "input_archive" in example else "solver and CFG"
+            native = f"{paths[0]} ({files} found, check version, use --runtime native)"
         elif shutil.which(example["program"]):
             native = "solver found, check the package version and case data"
         else:
@@ -438,6 +451,9 @@ def run(data: Record, args: argparse.Namespace) -> int:
     if key not in data["examples"]:
         raise ValueError("Unknown example. Run 'fpp list' to see available cases.")
     example = data["examples"][key]
+    archive = example.get("input_archive")
+    if args.inputs is not None and not archive:
+        raise ValueError("This example uses its installed CFG. Omit --inputs.")
     request = _slurm.Request.from_args(args)
     # A user-loaded module can have a different prefix and an unverified version.
     # Require explicit native selection before choosing it over a pinned release.
@@ -449,11 +465,16 @@ def run(data: Record, args: argparse.Namespace) -> int:
         engine, name, ready = select(
             data, example, args.runtime, args.profile, dry_run=args.dry_run, slurm=bool(request)
         )
-    folder = _destination(example, engine == "native" and ready, args.output)
+    folder = _destination(example, engine == "native" and ready and not archive, args.output)
     prepare, launch = commands(data, example, engine, name, folder, slurm=bool(request))
     if request:
         launch = request.wrap(launch, folder)
     if args.dry_run:
+        if archive:
+            if args.inputs is not None:
+                _inputs.read(archive, args.inputs)
+            source = args.inputs or f"Girder file {archive['file']}"
+            print(f"# Stage verified inputs from {source} under {folder / 'inputs'}")
         if not ready:
             if engine == "native":
                 print("sudo apt update")
@@ -472,10 +493,17 @@ def run(data: Record, args: argparse.Namespace) -> int:
     # A concurrent run may have claimed this case while we were downloading.
     if args.output is None and not folder.resolve().is_relative_to(Path.cwd() / "feelppdb"):
         raise ValueError("The case path leaves feelppdb. Choose a new directory with --output.")
+    inputs = _inputs.read(archive, args.inputs) if archive else {}
     try:
         folder.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
         raise ValueError(occupied) from error
+    if inputs:
+        # Keep inputs available for asynchronous Slurm jobs and later inspection.
+        (folder / "inputs").mkdir()
+        for filename, contents in inputs.items():
+            with (folder / "inputs" / filename).open("xb") as stream:
+                stream.write(contents)
     action = "Submitting" if request and request.client == "sbatch" else "Running"
     print(f"{action} {key} with {engine} on {name}. Results in {folder}", flush=True)
     return _execute(launch, verbose=args.verbose, check=False).returncode
@@ -507,15 +535,15 @@ def _scan(data: Record, args: argparse.Namespace) -> None:
         print(f"Saved {added.key}. See 'fpp list {args.toolbox} --all'.", file=sys.stderr)
 
     # A matching path does not prove that the local inputs match the installed case.
-    packaged = {
-        example["config"].removeprefix("/usr/share/feelpp/data/testcases/")
-        for example in data["examples"].values()
-    }
+    commands_by_path: dict[tuple[str, str], list[str]] = {}
+    for key, example in data["examples"].items():
+        repo = "toolbox" if "input_archive" in example else "feelpp"
+        cfg = example["config"].removeprefix("/usr/share/feelpp/data/testcases/")
+        commands_by_path.setdefault((repo, cfg), []).append("fpp run " + key)
     rows = []
     for case in cases:
-        status = "candidate"
-        if case.repo == "feelpp" and case.cfg in packaged:
-            status = "catalog-path"
+        matches = commands_by_path.get((case.repo, case.cfg), [])
+        status = "catalog-path" if matches else "candidate"
         if (
             data["release"] == "v0.112.0"
             and case.cfg == "toolboxes/solid/cases/point-force/point_force.cfg"
@@ -525,14 +553,16 @@ def _scan(data: Record, args: argparse.Namespace) -> None:
         state = None
         if previous is not None:
             state = "saved" if previous == case.fingerprint else "changed"
-        rows.append(dict(asdict(case), key=case.key, status=status, index=state))
+        rows.append(dict(asdict(case), key=case.key, status=status, index=state, commands=matches))
     if args.json:
         print(json.dumps(rows, indent=2))
         return
     for row in rows:
         label = f"  [{row['index']}]" if row["index"] else ""
         print(f"{row['status']:13} {row['key']}{label}")
-    print(f"\n{len(rows)} CFG files. See 'fpp list {args.toolbox}' for runnable commands.")
+        for command in row["commands"]:
+            print(f"              {command}")
+    print(f"\n{len(rows)} CFG files. Commands use catalog inputs, independent of local edits.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -585,6 +615,12 @@ def main(argv: list[str] | None = None) -> int:
     launch = commands_parser.add_parser("run", help="run a case, e.g. 'fpp run solid cantilever'")
     launch.add_argument("toolbox")
     launch.add_argument("case")
+    launch.add_argument(
+        "--inputs",
+        type=Path,
+        metavar="DIR",
+        help="use a local copy of a manual study's verified inputs instead of its Girder ZIP",
+    )
     launch.add_argument(
         "--output",
         type=Path,
