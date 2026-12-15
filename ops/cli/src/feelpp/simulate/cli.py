@@ -22,7 +22,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
-from . import _discovery, _index, _inputs, _slurm
+from . import _discovery, _external, _index, _inputs, _slurm
 
 Record = dict[str, Any]
 
@@ -236,16 +236,33 @@ def select(
     return runtime, host if host in profiles else profiles[0], False
 
 
+def _directory_setting(text: str) -> str | None:
+    """Find the global directory before the first named CFG section."""
+    for line in text.splitlines():
+        if line.lstrip().startswith("["):
+            break
+        key, _, value = line.partition("#")[0].partition("=")
+        if key.strip() == "directory" and value.strip():
+            return value.strip()
+    return None
+
+
 def _cfg_directory(path: Path) -> str:
-    """Read the global directory before the first named section of a packaged CFG."""
-    with path.open(encoding="utf-8") as stream:
-        for line in stream:
-            if line.lstrip().startswith("["):
-                break
-            key, _, value = line.partition("#")[0].partition("=")
-            if key.strip() == "directory" and value.strip():
-                return value.strip()
+    """Read the global directory from a packaged CFG."""
+    if value := _directory_setting(path.read_text(encoding="utf-8")):
+        return value
     raise ValueError(f"Missing global directory in {path}. Specify --output.")
+
+
+def _study_inputs(example: Record, directory: Path | None) -> dict[str, bytes]:
+    """Check the external catalog's output path against the exact verified CFG."""
+    archive = example["input_archive"]
+    inputs = _inputs.read(archive, directory)
+    if "source" in archive:
+        cfg = inputs[example["config"]].decode("utf-8")
+        if _directory_setting(cfg) != example["directory"]:
+            raise ValueError("Toolbox catalog directory differs from the study CFG.")
+    return inputs
 
 
 def _destination(example: Record, native: bool, output: Path | None) -> Path:
@@ -448,9 +465,7 @@ def run(data: Record, args: argparse.Namespace) -> int:
 
     """
     key = f"{args.toolbox} {args.case}"
-    if key not in data["examples"]:
-        raise ValueError("Unknown example. Run 'fpp list' to see available cases.")
-    example = data["examples"][key]
+    example = _external.resolve(data, args.toolbox, args.case, args.catalog)
     archive = example.get("input_archive")
     if args.inputs is not None and not archive:
         raise ValueError("This example uses its installed CFG. Omit --inputs.")
@@ -471,9 +486,11 @@ def run(data: Record, args: argparse.Namespace) -> int:
         launch = request.wrap(launch, folder)
     if args.dry_run:
         if archive:
-            if args.inputs is not None:
-                _inputs.read(archive, args.inputs)
-            source = args.inputs or f"Girder file {archive['file']}"
+            source = args.inputs or archive.get("source")
+            if isinstance(source, Path):
+                _study_inputs(example, args.inputs)
+            if source is None:
+                source = f"Girder file {archive['file']}"
             print(f"# Stage verified inputs from {source} under {folder / 'inputs'}")
         if not ready:
             if engine == "native":
@@ -493,7 +510,7 @@ def run(data: Record, args: argparse.Namespace) -> int:
     # A concurrent run may have claimed this case while we were downloading.
     if args.output is None and not folder.resolve().is_relative_to(Path.cwd() / "feelppdb"):
         raise ValueError("The case path leaves feelppdb. Choose a new directory with --output.")
-    inputs = _inputs.read(archive, args.inputs) if archive else {}
+    inputs = _study_inputs(example, args.inputs) if archive else {}
     try:
         folder.mkdir(parents=True, exist_ok=False)
     except FileExistsError as error:
@@ -511,11 +528,14 @@ def run(data: Record, args: argparse.Namespace) -> int:
 
 def _list_examples(data: Record, args: argparse.Namespace) -> None:
     saved = _index.saved(args.toolbox) if args.all else []
-    keys = [key for key in data["examples"] if not args.toolbox or key.split()[0] == args.toolbox]
+    examples = data["examples"]
+    if args.online or args.catalog is not None:
+        examples = examples | _external.load(data, args.catalog)
+    keys = [key for key in examples if not args.toolbox or key.split()[0] == args.toolbox]
     for key in keys:
         print("fpp run " + key)
     if not keys:
-        print(f"No packaged commands for {args.toolbox}.")
+        print(f"No commands for {args.toolbox} in the selected catalogs.")
     for case in saved:
         print(f"Saved CFG  {case.model}  {case.key}  ({case.origin})")
 
@@ -593,6 +613,13 @@ def main(argv: list[str] | None = None) -> int:
         "toolbox", nargs="?", metavar="TOOLBOX", choices=_discovery.TOOLBOXES, help=models
     )
     listing.add_argument("--all", action="store_true", help="also show locally saved CFG files")
+    source = listing.add_mutually_exclusive_group()
+    source.add_argument(
+        "--online", action="store_true", help="include the published Toolbox studies"
+    )
+    source.add_argument(
+        "--catalog", type=Path, metavar="FILE", help="include a local Toolbox catalog"
+    )
     scan = commands_parser.add_parser(
         "scan",
         allow_abbrev=False,
@@ -616,10 +643,16 @@ def main(argv: list[str] | None = None) -> int:
     launch.add_argument("toolbox")
     launch.add_argument("case")
     launch.add_argument(
+        "--catalog",
+        type=Path,
+        metavar="FILE",
+        help="read a local Toolbox catalog instead of the website",
+    )
+    launch.add_argument(
         "--inputs",
         type=Path,
         metavar="DIR",
-        help="use a local copy of a manual study's verified inputs instead of its Girder ZIP",
+        help="verify a local copy of the selected study inputs instead of downloading them",
     )
     launch.add_argument(
         "--output",
@@ -628,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
         help="new case directory (default: ./feelppdb/<directory from the CFG>)",
     )
     launch.add_argument(
-        "--dry-run", action="store_true", help="preview commands without downloading or running"
+        "--dry-run", action="store_true", help="preview commands without fetching inputs or images"
     )
     launch.add_argument(
         "-v", "--verbose", action="store_true", help="show each pull or launch command as it runs"

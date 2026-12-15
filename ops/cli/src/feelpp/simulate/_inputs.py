@@ -18,6 +18,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from . import _external
+
 # Reference ZIPs may contain fields, plots and measurements. Read only the
 # small configuration and geometry files selected by the packaged catalog.
 _MAX_FILE = 8 * 1024 * 1024
@@ -53,7 +55,7 @@ def read(archive: dict[str, Any], directory: Path | None) -> dict[str, bytes]:
     Parameters
     ----------
     archive
-        Pinned public Girder file, size, archive digest and per-file digests.
+        Pinned Girder archive or Toolbox input location and per-file digests.
     directory
         Optional local folder containing the CFG and its sibling files.
         This replaces the archive download, including on a compute cluster.
@@ -76,6 +78,9 @@ def read(archive: dict[str, Any], directory: Path | None) -> dict[str, bytes]:
             raise ValueError(f"Invalid study input name {name!r}.")
 
     inputs = {}
+    source = archive.get("source")
+    if directory is None and isinstance(source, Path):
+        directory = source
     if directory is not None:
         for name, digest in files.items():
             path = directory.expanduser() / name
@@ -83,6 +88,12 @@ def read(archive: dict[str, Any], directory: Path | None) -> dict[str, bytes]:
                 raise ValueError(f"Expected a regular study input at {path}.")
             with path.open("rb") as stream:
                 inputs[name] = _verified(name, stream.read(_MAX_FILE + 1), digest)
+        return inputs
+
+    if source is not None:
+        for name, digest in files.items():
+            raw = _external.download(f"{source}/{name}", _MAX_FILE)
+            inputs[name] = _verified(name, raw, digest)
         return inputs
 
     data = _download(archive)

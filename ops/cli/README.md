@@ -189,6 +189,47 @@ fpp run solid sheet-sharp --inputs ./inputs --dry-run
 The two T9 commands select different geometries and write to separate
 directories. Use `--verbose` to see the solver options during a run.
 
+## Run a study from the Toolbox manual
+
+Use the installed `fpp` command for both packaged examples and reviewed studies.
+A new study for a supported driver can be added in
+[feelpp/toolbox](https://github.com/feelpp/toolbox/tree/develop/toolboxes/modules/ROOT/attachments/fpp)
+without updating this package.
+
+```bash
+fpp list fluid --online
+fpp run fluid stokes-layer --dry-run
+fpp run fluid stokes-layer
+fpp run cfpdes predator-waves --output feelppdb/patterns
+```
+
+`fpp list` and `fpp catalog` remain offline and describe the packaged release.
+A packaged command always wins. For another supported selector, `run` reads
+the small, versioned [Toolbox catalog](https://feelpp.github.io/toolbox/toolboxes/latest/_attachments/fpp/v0.112.0/catalog.json)
+over HTTPS, including for a dry run. The manual supplies the case files and
+their SHA-256 digests. The launcher selects the solver, package names and
+images from its installed release. A saved scan entry cannot add a command.
+
+For an offline run, copy the release directory, including its model and case
+subdirectories, from a trusted checkout of the manual. Keep the revision with
+your results. From that checkout you can run
+
+```bash
+catalog=toolboxes/modules/ROOT/attachments/fpp/v0.112.0/catalog.json
+fpp list cfpdes --catalog "$catalog"
+fpp run cfpdes predator-pilot --catalog "$catalog" --dry-run
+fpp run cfpdes predator-pilot --catalog "$catalog" --output feelppdb/early
+```
+
+Local previews verify the inputs. Online previews read only the catalog unless
+you also supply `--inputs DIR` to check a local copy. For a real run the launcher
+verifies the selected files before reserving the result directory and places
+them in its `inputs/` subdirectory before launching or submitting to Slurm.
+The solver sees the same inputs in a container under `/results/inputs`.
+Use a fresh `--output` when variants share a CFG directory.
+Only use trusted catalogs and inputs. The digests check consistency with that
+catalog, whose publisher controls the simulation model and geometry.
+
 ## Find examples by toolbox
 
 Start with `fpp list solid` to see which examples the launcher can run.
