@@ -44,15 +44,18 @@ def test_list_and_scan_are_read_only(root: Path, capsys: pytest.CaptureFixture[s
     _write(root / "solver" / BEAM)
     _write(root / "solver/toolboxes/solid/cases/point-force/point_force.cfg")
     _write(root / "manual" / PENDULUM)
+    _write(root / "manual/toolboxes/modules/csm/examples/other/pendulum2D.cfg")
     _write(root / "manual/cases-old/modules/csm/examples/old.cfg")
     _write(root / "manual/toolboxes/modules/cfd/examples/other.cfg")
     with patch("subprocess.check_output", side_effect=AssertionError):
         for command in (["list", "solid"], ["solid", "list", "--all"]):
             assert cli.main(command) == 0
-            assert capsys.readouterr().out.splitlines() == [
-                "fpp run solid cantilever",
-                "fpp run solid le1",
-            ]
+            commands = capsys.readouterr().out.splitlines()
+            assert len(commands) == 19
+            assert "fpp run solid cantilever" in commands
+            assert "fpp run solid le1" in commands
+            assert "fpp run solid pendulum-2d" in commands
+            assert all(line.startswith("fpp run solid ") for line in commands)
         args = ["--feelpp", "solver/toolboxes", "--toolbox", "manual", "--json"]
         assert cli.main(["solid", "scan", *args]) == 0
         rows = json.loads(capsys.readouterr().out)
@@ -61,8 +64,13 @@ def test_list_and_scan_are_read_only(root: Path, capsys: pytest.CaptureFixture[s
     assert {row["key"]: row["status"] for row in rows} == {
         "feelpp:cases/cantilever/cantilever.cfg": "catalog-path",
         "feelpp:cases/point-force/point_force.cfg": "diagnostic",
-        KEY: "candidate",
+        KEY: "catalog-path",
+        "toolbox:other/pendulum2D.cfg": "candidate",
     }
+    matches = {row["key"]: row["commands"] for row in rows}
+    assert matches[KEY] == ["fpp run solid pendulum-2d"]
+    assert matches["toolbox:other/pendulum2D.cfg"] == []
+    assert matches["feelpp:cases/point-force/point_force.cfg"] == []
     assert not (root / "data").exists()
     assert not (root / "feelppdb").exists()
 
