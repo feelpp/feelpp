@@ -7,105 +7,68 @@ Christophe Prud'homme <https://github.com/prudhomm[@prudhomm]>; Vincent Chabanne
 
 == NAME
 
-{manmanual} - a tool to export data on a mesh for visualisation {feelpp}
-
+{manmanual} - export a simplex mesh and scalar fields for visualization
 
 == SYNOPSIS
 
-{manmanual}
+[source,shell]
+----
+feelpp_mesh_exporter --help
+----
 
 == DESCRIPTION
 
-{manmanual} is an application which can
-
-* load a  mesh
-* export the mesh into a visualisation format
-* export fields associated to the mesh such as
-** `h`: the minimum edge size
-** `|J|`: the determinant of the jacobian of the geometric transformation  which accounts for the measure scaling of the element
-** `emarker`: the element marker
-** `epid`: the element process id
-** `P`: the field corresponding to the dof points coordinates
-** `facemarker`: the face markers
-** `edgemarker`: the edge markers in 3D
-** `pointmarker`: the point markers
-* export scalar and vectorial fields from expressions to be visualised
-* print some global information about the mesh
+{manmanual} loads a mesh, prints mesh information and exports the mesh and selected fields.
+The 0.112.0 driver uses first-order simplices in one, two or three dimensions.
 
 === Options
 
-{manmanual} requires some options.
-
-.Table of command-line {manmanual} options
+[cols="1,3",options="header"]
 |===
-| Name | Description | Default value
+| Option | Effect
 
-| dim | dimension of the mesh | 3
-| shape| shape of the mesh elements | Simplex
-| `scalar_expr` | scalar expression | `g|sin(x):x|nodal|element`
-| `vectorial_expr` | vectorial expression | `gv|{sin(2*pi*x),sin(2*pi*x),sin(2*pi*x)}:x|nodal|element`
+| `--dim`
+| Select 1, 2 or 3 dimensions. The default is 3.
+
+| `--gmsh.filename`
+| Read a geometry or mesh file accessible to the process.
+
+| `--gmsh.hsize`
+| Set the characteristic mesh size when generating a mesh.
+
+| `--scalar_expr`
+| Supply one or more quoted scalar field specifications. The default is `g\|sin(x):x\|nodal\|element`.
+
+| `--export_pid`
+| Include partition information by default. Use `--export_pid=false` to omit it.
 |===
 
-Scalar and vectorial expressions are built using `|` as a separator to defined
-
-* the name of the expression
-* the expression itself
-* a list of representation, possible values are `nodal`, `element` or `nodal|element`
-
+Although the option parser accepts `--vectorial_expr`, the https://github.com/feelpp/feelpp/blob/v0.112.0/feelpp/tools/mesh/mesh_exporter.hpp[0.112.0 exporter] disables the vector field block.
+The same block contains the extra coordinate, marker, Jacobian and element size fields.
 
 == EXAMPLES
 
-We support that you have either {feelpp} available via Debian/Ubuntu packages or via Docker/Apptainer images.
+Install `feelpp-tools` and `feelpp-data` on Debian or Ubuntu, or use an environment that includes both.
+The following example uses the packaged tetrahedron geometry.
+For a container, choose a working directory on a writable host mount so the results persist.
 
-Debian/Ubuntu packages:: We support that you have installed the `feelpp` packages on your system, see the xref:user:install:index.adoc[{feelpp} Installation] for more information.
-
-Docker/Apptainer images:: We are now using the `ghcr.io/feelpp/feelpp:jammy` docker image to demonstrate {manmanual} usage.
-We use the meshes in `src/feelpp/data/gmsh/primitives` in the docker image.
-+
-[source,shell]
-.Starting the docker `feelpp/feelpp-toolboxes:latest`
+[source,bash,role=wrap]
 ----
-docker run --rm -ti -v $HOME/feel:/feel ghcr.io/feelpp/feelpp:jammy
-----
-
-In the following examples, we use the `tetrahedron.geo` mesh file in GitHub repository `feelpp/feelpp/` to display the mesh and the fields.
-
-.Example of a command line to export a mesh and some fields to visualise
-[source,shell]
-----
-feelpp_mesh_exporter \
-  --scalar_expr="g1|sin(2*pi*x)*sin(2*pi*y)*cos(2*pi*z):x:y:z|nodal" \
-  --scalar_expr="g2|sin(3*pi*x)*sin(4*pi*y)*cos(5*pi*z):x:y:z|nodal" \
-  --gmsh.hsize 0.2 \
-  --gmsh.filename="github:{repo:feelpp,path:feelpp/quickstart/laplacian/tetrahedron/tetrahedron.geo}"
+mesh=/usr/share/feelpp/data/testcases/quickstart/cases/tetrahedron/tetrahedron.geo
+feelpp_mesh_exporter --dim 3 --gmsh.filename "$mesh" --gmsh.hsize 0.2 \
+  --scalar_expr 'g1|sin(2*pi*x)*sin(2*pi*y)*cos(2*pi*z):x:y:z|nodal' \
+                'g2|x+y+z:x:y:z|element' \
+  --directory "$PWD/feelppdb/tetrahedron"
 ----
 
-Using `--scalar-expr`, you can accumulate as many scalar expressions as you want, the format is as follows:
-[source,shell]
-----
---scalar_expr="name|expression:x:y:z|nodal"
---scalar_expr="name|expression:x:y:z|element"
-----
-The first one creates a field with the name `name` and the expression `expression` on the nodal representation.
-The second one creates a field with the name `name` and the expression `expression` on the element representation.
-
-Using `--vectorial-expr`, you can accumulate as many vectorial expressions as you want, the format is as follows:
-[source,shell]
-----
---vectorial_expr="name|expression:x:y:z|nodal"
---vectorial_expr="name|expression:x:y:z|element"
-----
-
-The first one creates a field with the name `name` and the expression `expression` on the nodal representation.
-The second one creates a field with the name `name` and the expression `expression` on the element representation.
-
-The `--gmsh.hsize` option is used to set the mesh size, the `--gmsh.filename` option is used to set the mesh file to be used.
-
-NOTE: we have use here the remote data download feature {feelpp} application to download data either from GitHub or Girder.
+Each quoted argument contains the field name, the expression with its variables and the representation, separated by vertical bars.
+The first field is evaluated at nodes and the second on elements.
+To export both representations of a field, end its specification with `|nodal|element`.
+Open the exported dataset in ParaView and select `g1` or `g2`.
 
 == SEE ALSO
 
-*{feelpp} Book:* http://docs.feelpp.org
+https://docs.feelpp.org/user/latest/install/get.html[Install {feelpp}] · https://docs.feelpp.org/user/latest/install/containers.html[Container images]
 
 == COPYING
 
