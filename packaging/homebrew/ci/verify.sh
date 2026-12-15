@@ -53,7 +53,7 @@ echo "Source tree $tree" | tee "$work/logs/tree.txt"
 git archive "$tree" ops packaging/homebrew/consumer feelpp/tools/info/info.cpp | tar xf - -C "$work"
 python="$prefix/opt/python@3.11/bin/python3.11"
 uv sync --project "$work/ops" --locked --no-dev --python "$python"
-cp "$checks"/{build.sh,check.py,README.md} "$work/"
+cp "$checks"/{build.sh,check.py,parallelism.cmake,README.md} "$work/"
 cd "$work"
 {
     sw_vers

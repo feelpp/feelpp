@@ -9,18 +9,44 @@ python=$2
 case "$1" in
 core)
     "$python" -I check.py sandbox
-    set -- "$3" inputs/*.tar.gz
-    [[ $# == 2 && $1 =~ ^[1-9][0-9]*$ ]]
-    tar -xzf "$2"
-    src="$PWD/$(basename "$2" .tar.gz)"
+    jobs=$3
+    archives=(inputs/*.tar.gz)
+    [[ ${#archives[@]} == 1 ]]
+    tar -xzf "${archives[0]}"
+    src="$PWD/$(basename "${archives[0]}" .tar.gz)"
     cp "$src/SOURCE_REVISIONS" logs/
+    pool_config=
+    if [[ $jobs == auto ]]; then
+        cores=$(sysctl -n hw.ncpu)
+        bytes=$(sysctl -n hw.memsize)
+        jobs=1
+        if (( cores >= 2 && bytes >= 7 * 1024 ** 3 )); then
+            jobs=2
+            pool_config=$PWD/parallelism.cmake
+        fi
+        # A single mesh tool compilation can exceed 5 GiB.
+        tool_jobs=1
+        echo "Runner: $cores CPUs, $((bytes / 1024 / 1024)) MiB RAM"
+    else
+        [[ $jobs =~ ^[1-9][0-9]*$ ]]
+        tool_jobs=$jobs
+    fi
+    echo "Build parallelism: library=$jobs tools=$tool_jobs clients=1" | tee logs/jobs.txt
     cmake -C "$src/feelpp-core.cmake" -S "$src" -B obj \
+        -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$pool_config" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
         -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
         -DGINAC_PYTHON_EXECUTABLE:FILEPATH="$python" > logs/configure.log 2>&1
     cmake -S "$src" -B obj > logs/reconfigure.log 2>&1
     "$python" -I check.py profile
-    /usr/bin/time -lp cmake --build obj --parallel "$1" 2>&1 | tee logs/build.log
+    if (( jobs != tool_jobs )); then
+        if ! grep -q '^  pool = feelpp_heavy$' obj/build.ninja; then
+            echo "Missing Ninja pool assignments for memory-intensive sources" >&2
+            exit 1
+        fi
+        /usr/bin/time -lp cmake --build obj --parallel "$jobs" --target feelpp 2>&1 | tee logs/build.log
+    fi
+    /usr/bin/time -lp cmake --build obj --parallel "$tool_jobs" 2>&1 | tee -a logs/build.log
     cmake --install obj > logs/install.log 2>&1
     cp obj/install_manifest.txt logs/
     "$python" -I check.py manifest

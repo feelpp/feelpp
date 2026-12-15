@@ -129,6 +129,8 @@ jobs:
       - name: Build the core offline and test its installation
         id: verify
         shell: bash
+        env:
+          JOBS: auto
         run: bash packaging/homebrew/ci/verify.sh
 
       - name: Save Homebrew verification logs

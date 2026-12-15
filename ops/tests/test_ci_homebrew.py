@@ -50,10 +50,62 @@ def test_pushes_and_pr_edits_use_the_shared_planner() -> None:
     job = jobs[native[0]]
     assert job["runs-on"] == "macos-26"
     assert "strategy" not in job
-    assert any(step.get("run") == "bash packaging/homebrew/ci/verify.sh" for step in job["steps"])
+    verify = next(step for step in job["steps"] if step.get("id") == "verify")
+    assert verify["run"] == "bash packaging/homebrew/ci/verify.sh"
+    assert verify["env"]["JOBS"] == "auto"
     assert job["needs"] == "plan"
     assert job["if"] == "needs.plan.outputs.homebrew == 'true'"
     assert workflow["permissions"] == {"contents": "read"}
+
+
+@pytest.mark.parametrize(
+    ("cores", "gib", "jobs", "pool", "expected"),
+    [
+        (3, 7, "auto", True, ["--parallel 2 --target feelpp", "--parallel 1"]),
+        (8, 32, "auto", True, ["--parallel 2 --target feelpp", "--parallel 1"]),
+        (3, 7, "auto", False, []),
+        (1, 7, "auto", False, ["--parallel 1"]),
+        (3, 6, "auto", False, ["--parallel 1"]),
+        (8, 32, "4", False, ["--parallel 4"]),
+    ],
+)
+def test_homebrew_build_parallelism(
+    tmp_path: Path, cores: int, gib: int, jobs: str, pool: bool, expected: list[str]
+) -> None:
+    """Exercise the actual build script with simulated hardware and record both CMake passes."""
+    script = WORKFLOW.parents[2] / "packaging/homebrew/ci/build.sh"
+    harness = """
+        mkdir inputs logs core
+        touch inputs/core.tar.gz core/SOURCE_REVISIONS obj/install_manifest.txt
+        sysctl() {
+            case "$2" in
+                hw.ncpu) echo "$CORES" ;;
+                hw.memsize) echo "$BYTES" ;;
+                *) return 1 ;;
+            esac
+        }
+        tar() { :; }
+        function /usr/bin/time { shift; "$@"; }
+        cmake() { echo "$*" >> commands; }
+        source "$1" core true "$2"
+    """
+    (tmp_path / "obj").mkdir()
+    (tmp_path / "obj/build.ninja").write_text("  pool = feelpp_heavy\n" if pool else "")
+    result = subprocess.run(
+        ["bash", "-e", "-c", harness, "test", str(script), jobs],
+        cwd=tmp_path, capture_output=True, text=True,
+        env={**os.environ, "CORES": str(cores), "BYTES": str(gib << 30)},
+    )
+    commands = (tmp_path / "commands").read_text(encoding="utf-8").splitlines()
+    builds = [line.removeprefix("--build obj ") for line in commands if line.startswith("--build ")]
+    assert builds == expected
+    if not expected:
+        assert result.returncode != 0 and "Missing Ninja pool assignments" in result.stderr
+        assert "--install obj" not in commands
+        return
+    result.check_returncode()
+    assert ("parallelism.cmake" in commands[0]) == (len(expected) == 2)
+    assert commands[-1] == "--install obj"
 
 
 @pytest.mark.parametrize(

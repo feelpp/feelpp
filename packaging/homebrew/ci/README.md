@@ -40,6 +40,18 @@ Without directives, PRs to `develop` still get a native check when they change
 the Homebrew files, source exporter, installed CMake configuration or Homebrew
 workflow. CI Ops checks the tooling and packaging metadata independently.
 
+## Build parallelism
+
+The hosted job uses `JOBS=auto`. With at least two CPUs and 7 GiB of RAM,
+it builds the `feelpp` library with two jobs. A single-slot Ninja pool keeps
+large template instantiations from compiling together. The remaining tools
+and external clients build serially. A local Apple Silicon Release build
+used 5.5 GiB for one mesh partitioner compilation alone.
+
+Smaller runners build serially. CMake versions before 4.2 also use a single
+compile slot because they lack per-source pools. The job prints the runner
+resources and build limits and saves them in `logs/versions.txt` and `logs/jobs.txt`.
+
 ## Run locally
 
 Use an Apple Silicon Mac with Homebrew, Xcode command line tools and uv. See
@@ -50,6 +62,9 @@ initialize the core submodules listed in the workflow and run the following comm
 ```sh
 JOBS=1 bash packaging/homebrew/ci/verify.sh
 ```
+
+The local default is one job. Use `JOBS=auto` to reproduce the hosted policy.
+A positive integer overrides both library and tool limits. Clients always build serially.
 
 The check prints a fresh directory under `/private/tmp`. Inspect its `logs` directory
 for the selected Git tree, source checksum, package versions, install manifest and MPI
