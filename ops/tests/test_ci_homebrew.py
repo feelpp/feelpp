@@ -97,6 +97,7 @@ def test_homebrew_build_parallelism(
         env={**os.environ, "CORES": str(cores), "BYTES": str(gib << 30)},
     )
     commands = (tmp_path / "commands").read_text(encoding="utf-8").splitlines()
+    assert "-DHDF5_NO_FIND_PACKAGE_CONFIG_FILE:BOOL=ON" in commands[0].split()
     builds = [line.removeprefix("--build obj ") for line in commands if line.startswith("--build ")]
     assert builds == expected
     if not expected:

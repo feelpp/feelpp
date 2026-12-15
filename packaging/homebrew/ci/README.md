@@ -79,6 +79,12 @@ creation masks must match byte for byte.
 The build uses Homebrew Python for GiNaC code generation. Python bindings, Quickstart,
 Toolboxes, MOR and the C++ test suite stay disabled. Configuration, compilation and
 installation run without outbound IP connections, Git or access to the checkout.
+
+Configure the core with `-DHDF5_NO_FIND_PACKAGE_CONFIG_FILE:BOOL=ON` so CMake's
+`FindHDF5` exports the public `hdf5::hdf5` dependency. The parallel HDF5 2.3
+configuration aliases it to `hdf5-shared`, which requires the C language in
+the consuming project. The C++-only client uses normal dependency discovery.
+
 After the source and build directories move, CMake finds the installed package in
 a separate consumer. Local MPI startup needs networking.
 

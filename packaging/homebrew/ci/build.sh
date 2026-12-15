@@ -32,8 +32,11 @@ core)
         tool_jobs=$jobs
     fi
     echo "Build parallelism: library=$jobs tools=$tool_jobs clients=1" | tee logs/jobs.txt
+    # Export FindHDF5's hdf5::hdf5 target. HDF5 2.3's config aliases it to
+    # hdf5-shared, which a CXX-only consumer cannot import without enabling C.
     cmake -C "$src/feelpp-core.cmake" -S "$src" -B obj \
         -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES="$pool_config" \
+        -DHDF5_NO_FIND_PACKAGE_CONFIG_FILE:BOOL=ON \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON \
         -DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF -DCMAKE_INSTALL_PREFIX="$PWD/stage" \
         -DGINAC_PYTHON_EXECUTABLE:FILEPATH="$python" > logs/configure.log 2>&1
