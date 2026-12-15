@@ -12,10 +12,10 @@ stacks. They are not the place for:
 Environment status:
 
 - `cpu/openmpi/`
-  - supported shared baseline
+  - OpenMPI 4 compatibility environment for explicit full builds
   - focuses on the immediate CPU/OpenMPI PETSc/HPDDM workflow
 - `cpu/openmpi5/`
-  - portable OpenMPI 5 validation environment for Gaya and LUMI-C
+  - default for Spack CI images and full builds, portable to Gaya and LUMI-C
   - enables UCX and OFI while keeping CXI/site externals out of the manifest
 - `cpu/mpich/`
   - MPICH 3.4.3 with CH3 for Feel++ core images and LUMI host-MPI binding

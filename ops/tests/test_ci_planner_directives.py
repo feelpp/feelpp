@@ -10,15 +10,23 @@ from feelpp.ops.ci.planner_directives import PlannerDirectiveError, build_planne
 
 
 class PlannerDirectiveTests(unittest.TestCase):
-    def test_build_message_promotes_spack_only_targets_to_full_mode(self) -> None:
-        self.assertEqual(
-            build_planner_message(targets="spack:openmpi"),
-            "targets=spack:openmpi\nmode=full",
-        )
+    def test_explicit_openmpi4_aliases_still_select_full_mode(self) -> None:
+        for target in ("spack:openmpi", "openmpi", "spack-openmpi"):
+            with self.subTest(target=target):
+                self.assertEqual(
+                    build_planner_message(targets=target),
+                    "targets=spack:openmpi\nmode=full",
+                )
 
     def test_build_message_promotes_openmpi5_target_to_full_mode(self) -> None:
         self.assertEqual(
             build_planner_message(targets="spack:openmpi5"),
+            "targets=spack:openmpi5\nmode=full",
+        )
+
+    def test_spack_defaults_to_openmpi5_full_build(self) -> None:
+        self.assertEqual(
+            build_planner_message(targets="spack"),
             "targets=spack:openmpi5\nmode=full",
         )
 
@@ -30,8 +38,8 @@ class PlannerDirectiveTests(unittest.TestCase):
 
     def test_build_message_normalizes_and_deduplicates_targets(self) -> None:
         self.assertEqual(
-            build_planner_message(targets="Spack, openmpi spack-openmpi ubuntu:noble"),
-            "targets=spack:openmpi,ubuntu:noble",
+            build_planner_message(targets="Spack, openmpi5 openmpi spack-openmpi ubuntu:noble"),
+            "targets=spack:openmpi5,spack:openmpi,ubuntu:noble",
         )
 
     def test_build_message_normalizes_only_skip_and_mode_values(self) -> None:
@@ -68,6 +76,10 @@ class PlannerDirectiveTests(unittest.TestCase):
             build_planner_message(targets="spack:openmpi5", only="feelpp")
 
     def test_openmpi5_components_require_explicit_opt_in(self) -> None:
+        self.assertEqual(
+            build_planner_message(targets="spack", only="feelpp", spack_components=True),
+            "targets=spack:openmpi5\nonly=feelpp\nmode=components",
+        )
         self.assertEqual(
             build_planner_message(
                 targets="spack:openmpi5", only="feelpp", spack_components=True,

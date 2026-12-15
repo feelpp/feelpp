@@ -7,11 +7,11 @@ import re
 import sys
 import uuid
 
-DEFAULT_SPACK_TARGET = "spack:openmpi"
+DEFAULT_SPACK_TARGET = "spack:openmpi5"
 SPACK_TARGET_ALIASES = {
     "spack": DEFAULT_SPACK_TARGET,
-    "openmpi": DEFAULT_SPACK_TARGET,
-    "spack-openmpi": DEFAULT_SPACK_TARGET,
+    "openmpi": "spack:openmpi",
+    "spack-openmpi": "spack:openmpi",
     "openmpi5": "spack:openmpi5",
     "spack-openmpi5": "spack:openmpi5",
     "mpich": "spack:mpich",
@@ -47,6 +47,11 @@ def _normalize_token_list(raw: str, *, aliases: dict[str, str] | None = None) ->
 
 
 def normalize_targets(raw_targets: str) -> list[str]:
+    """Expand CI dispatch aliases and keep the first occurrence of each target.
+
+    The ``spack`` shortcut selects OpenMPI 5. Explicit ``openmpi`` and
+    ``spack-openmpi`` requests keep selecting OpenMPI 4.
+    """
     return _normalize_token_list(raw_targets, aliases=SPACK_TARGET_ALIASES)
 
 
@@ -99,6 +104,12 @@ def build_planner_message(
     mode: str = "",
     spack_components: bool = False,
 ) -> str:
+    """Translate dispatch inputs into newline-separated CI planner directives.
+
+    OpenMPI 5 alone selects a full build by default. Set ``spack_components``
+    to request component jobs. Unsupported Spack filters and modes raise
+    ``PlannerDirectiveError``.
+    """
     lines: list[str] = []
     targets, embedded_directives = _extract_embedded_directives(targets)
     normalized_targets = normalize_targets(targets)

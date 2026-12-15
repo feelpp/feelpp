@@ -59,12 +59,20 @@ class WorkflowPlanTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertTrue(all("does not support full builds" in warning for warning in warnings))
 
-    def test_full_mode_uses_openmpi5_catalog_row(self) -> None:
+    def test_default_images_include_openmpi5_with_current_apt_targets(self) -> None:
+        images = self.config["profiles"]["images"]
+        expected = [*images["groups"]["apt-current"], "spack:openmpi5"]
+        self.assertEqual(images["defaults"]["targets"], expected)
+        self.assertEqual(images["groups"]["env-current"], expected)
+
+    def test_default_full_build_uses_openmpi5_catalog_row(self) -> None:
+        full_build = self.config["profiles"]["ci"]["fullBuild"]
+        self.assertEqual(self.config["fullBuild"], full_build)
         outputs = compute_workflow_plan(
             config=self.config,
             mode="full",
-            targets=["spack:openmpi5"],
-            enabled_jobs=["feelpp-full"],
+            targets=full_build["targets"],
+            enabled_jobs=[full_build["job"]],
         )
 
         self.assertEqual(json.loads(outputs["full_targets_json"]), ["spack:openmpi5"])
@@ -96,6 +104,24 @@ class WorkflowPlanTests(unittest.TestCase):
         self.assertEqual(opted_outputs["run_toolboxes"], "false")
         self.assertEqual(opted_outputs["run_mor"], "false")
         self.assertEqual(opted_outputs["run_full"], "false")
+
+    def test_openmpi5_component_matrices_use_matching_presets(self) -> None:
+        jobs = ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"]
+        outputs = compute_workflow_plan(
+            config=self.config,
+            mode="components",
+            targets=["spack:openmpi5"],
+            enabled_jobs=jobs,
+            spack_components=True,
+        )
+        self.assertEqual(outputs["run_full"], "false")
+        for job in jobs:
+            with self.subTest(job=job):
+                self.assertEqual(outputs[f"run_{job}"], "true")
+                key = "component" if job == "feelpp" else job
+                (row,) = json.loads(outputs[f"{key}_matrix_json"])["include"]
+                self.assertEqual(row["target"], "spack:openmpi5")
+                self.assertEqual(row[f"cmake_{job}_preset"], f"{job}-spack-openmpi5")
 
     def test_ci_profile_allows_spack_targets(self) -> None:
         ci_targets = self.config["profiles"]["ci"]["targets"]
