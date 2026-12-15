@@ -4,7 +4,7 @@
 #
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-"""Check the first simulation through the public fpp command."""
+"""Check packaged examples through the public fpp command."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-
 from feelpp.simulate import cli
 
 DEFAULT = Path("feelppdb/toolboxes/solid/cantilever")
@@ -41,7 +40,7 @@ def test_catalog_and_examples(capsys: pytest.CaptureFixture[str]) -> None:
     data = json.loads(capsys.readouterr().out)
     assert data == cli.catalog()
     assert cli.main(["list"]) == 0
-    assert "fpp run solid cantilever" in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines() == [f"fpp run {key}" for key in data["examples"]]
     repo = Path(__file__).resolve().parents[2]
     plan = json.loads((repo / ".github/plan-ci.json").read_text())
     targets = plan["profiles"]["images"]["catalog"]
@@ -55,9 +54,51 @@ def test_catalog_and_examples(capsys: pytest.CaptureFixture[str]) -> None:
         else:
             assert profile["scope"] == ("full" if target["ci_full"] == "true" else "core")
             assert profile["docker"].endswith("-sha-" + profile["commit"][:7])
-    case = data["examples"]["solid cantilever"]
-    cfg = repo / case["config"].split("/testcases/")[1]
-    assert cli._cfg_directory(cfg) == case["directory"] == "toolboxes/solid/cantilever"
+    assert len({case["directory"] for case in data["examples"].values()}) == len(data["examples"])
+    for case in data["examples"].values():
+        cfg = repo / case["config"].split("/testcases/")[1]
+        assert cli._cfg_directory(cfg) == case["directory"]
+        model = cfg.relative_to(repo / "toolboxes").parts[0]
+        assert case["program"] == f"feelpp_toolbox_{model}"
+        assert case["packages"] == [f"feelpp-toolboxes-{model}", "feelpp-toolboxes-data"]
+
+
+@pytest.mark.parametrize("key", list(cli.catalog()["examples"]))
+@pytest.mark.parametrize("runtime", ["native", "docker", "apptainer"])
+def test_packaged_command(
+    key: str, runtime: str, isolated: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Preview each installed CFG and ensure it keeps its own output path."""
+    case = cli.catalog()["examples"][key]
+    for profile in case["profiles"]:
+        args = ["run", *key.split(), "--runtime", runtime, "--profile", profile, "--dry-run"]
+        assert cli.main(args) == 0
+        lines = capsys.readouterr().out.splitlines()
+        destination = isolated / "feelppdb" / case["directory"]
+        assert str(destination) in lines[-2]
+        launch = shlex.split(lines[-1])
+        program = case["program"]
+        if runtime == "native":
+            assert launch[0] == f"/usr/bin/{program}"
+        else:
+            assert program in launch
+        if key == "fluid cfd3-start":
+            assert "--ts.time-final=0.1" in launch
+        else:
+            assert not any(arg.startswith("--ts.time-final=") for arg in launch)
+        assert launch[launch.index("--config-file") + 1] == case["config"]
+        expected = str(destination) if runtime == "native" else "/results"
+        assert launch[launch.index("--directory") + 1] == expected
+    assert not list(isolated.iterdir())
+
+
+def test_info_probes_shared_images_once(isolated: Path) -> None:
+    """Recheck on each invocation, independently of the number of cases."""
+    with mock.patch.object(cli, "_container_status", return_value=("ready", "ready")) as probe:
+        assert cli.main(["info"]) == 0
+        assert probe.call_count == 1
+        assert cli.main(["info"]) == 0
+        assert probe.call_count == 2
 
 
 @pytest.mark.parametrize("runtime", ["docker", "apptainer", "native"])

@@ -176,7 +176,7 @@ def select(
     names = example["profiles"]
     if profile and profile not in names:
         raise ValueError(
-            f"Solid requires a profile with case data. Choose from {', '.join(names)}."
+            f"This example requires a profile with case data. Choose from {', '.join(names)}."
         )
     profiles = [profile] if profile else names
     host = _host_profile()
@@ -281,7 +281,7 @@ def commands(
         The output path cannot be represented by the selected runtime.
 
     """
-    args = ["--config-file", example["config"], "--directory"]
+    args = [*example.get("options", []), "--config-file", example["config"], "--directory"]
     # The native expression compiler passes the case path through a shell.
     # Container solvers always see /results, regardless of the host path.
     if runtime == "native" and not all(c.isalnum() or c in "/._+-@%:,=" for c in str(output)):
@@ -363,9 +363,30 @@ def _prepare(engine: str, profile: Record, prepare: list[str], *, verbose: bool)
     return True
 
 
+def _container_status(data: Record, profiles: list[str]) -> tuple[str, str]:
+    """Inspect one set of compatible images without downloading anything."""
+    docker = "not found"
+    if shutil.which("docker"):
+        running, cached = _docker_status(data, profiles)
+        if running:
+            docker = f"ready ({cached} cached)" if cached else "running, image download needed"
+        else:
+            docker = "client found, engine unavailable"
+
+    apptainer = "not found"
+    if shutil.which("apptainer"):
+        try:
+            name = _local_sif(data, profiles)
+            apptainer = f"ready ({name} verified)" if name else "found, SIF needed"
+        except (OSError, ValueError) as error:
+            apptainer = f"unusable image ({error})"
+    return docker, apptainer
+
+
 def _info(data: Record) -> None:
     """Report local tools and usable case data without starting a solver or a job."""
     host = _host_profile()
+    containers: dict[tuple[str, ...], tuple[str, str]] = {}
     print(f"Feel++ {data['release']} | local checks")
     for key, example in data["examples"].items():
         print(key)
@@ -379,22 +400,12 @@ def _info(data: Record) -> None:
             native = "solver not found"
         print(f"  Native      {native}")
 
-        docker = "not found"
-        if shutil.which("docker"):
-            running, cached = _docker_status(data, example["profiles"])
-            if running:
-                docker = f"ready ({cached} cached)" if cached else "running, image download needed"
-            else:
-                docker = "client found, engine unavailable"
+        # A SIF may be several GB. Verify it once per profile set in this report.
+        profiles = tuple(example["profiles"])
+        if profiles not in containers:
+            containers[profiles] = _container_status(data, list(profiles))
+        docker, apptainer = containers[profiles]
         print(f"  Docker      {docker}")
-
-        apptainer = "not found"
-        if shutil.which("apptainer"):
-            try:
-                name = _local_sif(data, example["profiles"])
-                apptainer = f"ready ({name} verified)" if name else "found, SIF needed"
-            except (OSError, ValueError) as error:
-                apptainer = f"unusable image ({error})"
         print(f"  Apptainer   {apptainer}")
     print(f"  Slurm       {_slurm.status()}")
 
