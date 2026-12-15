@@ -6,7 +6,7 @@ SPDX-License-Identifier: LGPL-3.0-or-later
 
 # Verify the Feel++ core on Apple Silicon
 
-The [CI Ops workflow](../../../.github/workflows/ci-ops.yml) builds and tests
+The [Feel++ CI (Homebrew) workflow](../../../.github/workflows/ci-homebrew.yml) builds and tests
 `feelpp` on one [GitHub-hosted macOS 26 runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
 with Apple Silicon. It checks for `arm64` before installing dependencies.
 The job publishes verification logs only.
@@ -26,7 +26,7 @@ pkg=none
 The shared `feelpp/ci-matrix-planner@v1` action selects the whole PR title and
 body as soon as it finds a `key=value` line there. Repeat the complete block in
 the PR to preserve the selection. Otherwise the planner reads the head commit.
-CI Ops checks the selection when a PR opens, reopens, changes commits or is
+The Homebrew workflow checks the selection when a PR opens, reopens, changes commits or is
 edited. A feature branch push with an open PR defers to the PR run.
 
 With this block, the native build runs even for changes outside the packaging
@@ -37,13 +37,13 @@ Only the core runs on macOS. A selection that excludes `feelpp`, including
 `skip=feelpp`, or requests `mode=full` skips the native job.
 
 Without directives, PRs to `develop` still get a native check when they change
-the Homebrew files, source exporter, installed CMake configuration or CI Ops
-workflow. Other changes keep their usual CI defaults.
+the Homebrew files, source exporter, installed CMake configuration or Homebrew
+workflow. CI Ops checks the tooling and packaging metadata independently.
 
 ## Run locally
 
 Use an Apple Silicon Mac with Homebrew, Xcode command line tools and uv. See
-[CI Ops](../../../.github/workflows/ci-ops.yml) for the dependency list. Use
+[the native build job](../../../.github/workflows/ci-homebrew.yml) for the dependency list. Use
 Open MPI 5, parallel HDF5, real PETSc and stable CLN. From the repository root,
 initialize the core submodules listed in the workflow and run the following command.
 

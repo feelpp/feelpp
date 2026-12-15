@@ -3,9 +3,16 @@ name: CI Ops
 on:
   pull_request:
     branches: ['*']
-    types: [opened, synchronize, reopened, edited]
+    paths:
+      - 'packaging/**'
+      - 'ops/**'
+      - '.github/workflows/ci-ops.yml'
   push:
-    branches: ['**']
+    branches: [master, develop]
+    paths:
+      - 'packaging/**'
+      - 'ops/**'
+      - '.github/workflows/ci-ops.yml'
 
 permissions:
   contents: read
@@ -13,42 +20,18 @@ permissions:
 jobs:
   classify:
     name: Classify ops and packaging changes
-    # A commit can opt into native CI even outside the packaging subtree.
-    if: >-
-      github.event_name == 'pull_request' ||
-      github.ref_name == 'master' || github.ref_name == 'develop' ||
-      contains(github.event.head_commit.message, 'macos:homebrew')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
     outputs:
       metadata: ${{ steps.classify.outputs.metadata }}
       structural: ${{ steps.classify.outputs.structural }}
       changed_changelogs: ${{ steps.classify.outputs.changed_changelogs }}
-      homebrew: ${{ steps.schedule.outputs.run_homebrew_core }}
     steps:
-      - name: Defer branch pushes to the open PR and its directives
-        id: pr
-        if: github.event_name == 'push' && github.ref_name != 'master' && github.ref_name != 'develop'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" -F per_page=1 --jq length)
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@v5
-        if: steps.pr.outputs.count != '1'
         with:
           fetch-depth: 0
-          sparse-checkout: |
-            .github
-            ops/src/feelpp/ops/ci
 
       - name: Classify diff
         id: classify
-        if: steps.pr.outcome == 'skipped' && github.event.action != 'edited'
         env:
           IS_PR: ${{ github.event_name == 'pull_request' }}
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
@@ -93,19 +76,6 @@ jobs:
           relevant_exact = {
               ".github/workflows/ci-ops.yml",
           }
-          homebrew_paths = {
-              ".github/workflows/ci-ops.yml",
-              "ops/src/feelpp/pkg/build/core_source.py",
-              "ops/src/feelpp/pkg/build/archive.py",
-              "ops/src/feelpp/pkg/cli_commands/source.py",
-              "feelpp/cmake/modules/Feel++Config.cmake.in",
-              "feelpp/cmake/modules/FeelppContribConfig.cmake",
-              "feelpp/contrib/CMakeLists.txt",
-          }
-          homebrew = any(
-              path in homebrew_paths or path.startswith("packaging/homebrew/")
-              for path in changed_files
-          )
           metadata_patterns = (
               re.compile(r"^packaging/README\.md$"),
               re.compile(r"^packaging/debian/README\.md$"),
@@ -137,41 +107,12 @@ jobs:
 
           with output_path.open("a", encoding="utf-8") as fh:
               fh.write(f"metadata={'true' if metadata else 'false'}\n")
-              fh.write(f"homebrew={'true' if homebrew else 'false'}\n")
               fh.write(f"structural={'true' if structural else 'false'}\n")
               fh.write("changed_changelogs<<EOF\n")
               for path in changed_changelogs:
                   fh.write(f"{path}\n")
               fh.write("EOF\n")
           PY
-
-      - name: Resolve commit or PR directives
-        id: plan
-        if: steps.pr.outputs.count != '1'
-        uses: feelpp/ci-matrix-planner@v1
-        with:
-          config-path: .github/plan-ci.json
-          profile: ci
-          github-token: ${{ github.token }}
-
-      - name: Select the native core check
-        id: schedule
-        if: steps.pr.outputs.count != '1'
-        env:
-          MODE: ${{ steps.plan.outputs.mode }}
-          TARGETS: ${{ steps.plan.outputs.targets_json }}
-          ENABLED_JOBS: ${{ steps.plan.outputs.enabled_jobs_json }}
-          DEFAULT_HOMEBREW: >-
-            ${{ github.base_ref == 'develop' && steps.classify.outputs.homebrew == 'true' &&
-                steps.plan.outputs.directive_source == 'none' }}
-        run: |
-          if [ "$DEFAULT_HOMEBREW" = true ]; then
-            TARGETS='["macos:homebrew"]'
-          fi
-          PYTHONPATH=ops/src python3 -m feelpp.ops.ci.workflow_plan \
-            --config-path .github/plan-ci.json --mode "$MODE" \
-            --targets-json "$TARGETS" --enabled-jobs-json "$ENABLED_JOBS" \
-            --github-output "$GITHUB_OUTPUT"
 
   metadata:
     name: Validate packaging metadata
@@ -218,71 +159,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-
       - uses: astral-sh/setup-uv@v8.0.0
         with:
           enable-cache: true
-          cache-dependency-glob: ops/pyproject.toml
-
-      - name: Install ops tooling
-        shell: bash
-        run: uv pip install --system -e 'ops[test]'
+          cache-dependency-glob: ops/uv.lock
 
       - name: Run ops tests
-        shell: bash
-        run: python -m pytest -q ops/tests
-
-  homebrew-core:
-    name: Verify the installed Feel++ core on Apple Silicon
-    needs: classify
-    if: needs.classify.outputs.homebrew == 'true'
-    runs-on: macos-26
-    timeout-minutes: 120
-    concurrency:
-      group: homebrew-core-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@v8.0.0
-        with:
-          enable-cache: false
-
-      - name: Install core dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = arm64
-          if brew list --versions hdf5 >/dev/null; then brew unlink hdf5; fi
-          brew install cmake ninja pkgconf llvm gcc python@3.11 open-mpi boost boost-mpi \
-            hdf5-mpi petsc metis fftw gmsh cln eigen fmt curl libzip
-          brew list --versions cln | grep -E '^cln [0-9]'
-          mpirun --version | grep -E 'Open MPI.* 5\.'
-
-      - name: Fetch the pinned core submodules
-        shell: bash
-        run: |
-          git submodule update --init --depth 1 -- \
-            feelpp/contrib/boost/hana feelpp/contrib/bvh feelpp/contrib/cpr \
-            feelpp/contrib/indicators feelpp/contrib/kwsys feelpp/contrib/nanoflann \
-            feelpp/contrib/napp feelpp/contrib/range-v3 feelpp/contrib/spdlog \
-            feelpp/contrib/tabulate
-
-      - name: Build the core offline and test its installation
-        id: verify
-        shell: bash
-        run: bash packaging/homebrew/ci/verify.sh
-
-      - name: Save Homebrew verification logs
-        if: always() && steps.verify.outputs.logs != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: homebrew-core-${{ github.run_attempt }}
-          path: ${{ steps.verify.outputs.logs }}
-          retention-days: 7
+        run: uv run --project ops --locked --python 3.11 --extra test python -m pytest -q ops/tests

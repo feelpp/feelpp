@@ -44,17 +44,17 @@ also need the maintenance commands.
 
 ## Development
 
-For an editable install with test dependencies, start at the repository root
-and use a fresh development environment.
+From the repository root, use the locked Ops environment. CI Ops runs the same
+test command with Python 3.11. The `test` extra includes pytest.
 
 ```bash
-uv venv .venv-ops
-uv pip install --python .venv-ops/bin/python -e 'ops[test]'
-. .venv-ops/bin/activate
-fpp-pkg --help
-fpp-version --help
-python -m pytest -q ops/tests
+uv sync --project ops --locked --python 3.11 --extra test
+uv run --project ops --locked --python 3.11 --extra test fpp-pkg --help
+uv run --project ops --locked --python 3.11 --extra test fpp-version --help
+uv run --project ops --locked --python 3.11 --extra test python -m pytest -q ops/tests
 ```
+
+Activate `ops/.venv` to run the commands below directly in your shell.
 
 `fpp-version` uses the repository root [`feelpp.version.cmake`](../feelpp.version.cmake)
 as the upstream source of truth and per-component `package_revision` metadata from
@@ -170,6 +170,8 @@ as `.pytest_cache`, `__pycache__`, and `*.egg-info` must not be kept here.
 
 ## Select the macOS core check
 
+The [Homebrew workflow](../.github/workflows/ci-homebrew.yml) builds the native
+Feel++ core. CI Ops validates the tooling and packaging metadata.
 Use `targets=macos:homebrew` and `only=feelpp` on separate lines in a commit
 message or PR body. The [Homebrew CI guide](../packaging/homebrew/ci/README.md)
 shows the full selection, PR precedence and local verification steps.
