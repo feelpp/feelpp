@@ -53,9 +53,11 @@ JOBS=1 bash packaging/homebrew/ci/verify.sh
 
 The check prints a fresh directory under `/private/tmp`. Inspect its `logs` directory
 for the selected Git tree, source checksum, package versions, install manifest and MPI
-results. When both prerequisites are absent, it exports the reviewed combination of
-PRs #2578 and #2582 and checks the original SHA-256. The two commits must be available
-locally. When only one prerequisite is missing, it combines that change with HEAD.
+results. When both prerequisites are absent, it combines PRs #2578 and #2582 with
+the current `simplex.hpp` and `hypercube.hpp` headers and checks the archive SHA-256.
+The two commits must be available locally. Both headers include the declaration
+of `boost::mpl::at_c` directly for Boost 1.92. The check compares both archived
+headers with HEAD. When only one prerequisite is missing, it combines that change with HEAD.
 Once both are present the check exports HEAD directly. Two exports with different
 creation masks must match byte for byte.
 

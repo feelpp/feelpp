@@ -16,6 +16,7 @@
 #define __Simplex_H 1
 
 #include <boost/detail/identifier.hpp>
+#include <boost/mpl/at.hpp>
 #include <feel/feelmesh/entities.hpp>
 #include <feel/feelmesh/convex.hpp>
 #include <feel/feelmesh/simplexordering.hpp>

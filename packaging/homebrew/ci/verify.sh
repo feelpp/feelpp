@@ -24,6 +24,7 @@ tree=$(git rev-parse 'HEAD^{tree}')
 expected=
 archive=$(git ls-tree --name-only HEAD -- packaging/homebrew/core.cmake)
 consumer=$(git ls-tree --name-only HEAD -- packaging/homebrew/consumer/CMakeLists.txt)
+mesh_headers=(feelpp/feel/feelmesh/{simplex,hypercube}.hpp)
 for path in packaging/homebrew/core.cmake packaging/homebrew/consumer/CMakeLists.txt; do
     # A regression after integration must never fall back to a passing reference build.
     if [[ ! -f "$path" && -n "$(git log -1 --format=%H -- "$path")" ]]; then
@@ -34,7 +35,15 @@ done
 if [[ -z "$archive" && -z "$consumer" ]]; then
     tree=$(git merge-tree --write-tree "$archive_ref" "$cmake_ref")
     [[ "$tree" == b843a4a434aa1ac2a654f062b4b008d08a769365 ]]
-    expected=4e7d967071f7aeef3ad5471846f1b451e2e15d64d18a1686de53dd39c6c50004
+    # Both prerequisite commits predate the direct Boost.MPL includes.
+    # Keep the reviewed inputs and take the two fixed headers from this revision.
+    tree=$(
+        export GIT_INDEX_FILE="$work/source.index"
+        git read-tree "$tree" &&
+            git restore --source=HEAD --staged -- "${mesh_headers[@]}" &&
+            git write-tree
+    )
+    expected=1badbdc8c6f8d2485af327e03defc50e27f929d9335a2c1999f363895658a6af
 elif [[ -z "$archive" ]]; then
     tree=$(git merge-tree --write-tree HEAD "$archive_ref")
 elif [[ -z "$consumer" ]]; then
@@ -85,6 +94,10 @@ cmp export-022/*.tar.gz export-077/*.tar.gz
 cp export-022/* inputs/
 cp inputs/*.sha256 logs/
 (cd inputs && shasum -a 256 -c *.sha256)
+for header in "${mesh_headers[@]}"; do
+    git -C "$repo" show "HEAD:$header" > "$work/expected-header"
+    tar -xOzf inputs/*.tar.gz --include "*/$header" | cmp "$work/expected-header" -
+done
 if [[ -n "$expected" ]]; then
     if [[ "$(awk '{print $1}' inputs/*.sha256)" != "$expected" ]]; then
         echo "The reviewed source archive should have SHA-256 $expected" >&2
