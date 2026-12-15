@@ -27,7 +27,6 @@ if(NOT TARGET Eigen3::Eigen AND TARGET eigen)
   add_library(Eigen3::Eigen INTERFACE IMPORTED GLOBAL)
   set_property(TARGET Eigen3::Eigen PROPERTY INTERFACE_LINK_LIBRARIES eigen)
 endif()
-find_dependency( pybind11 )
 find_dependency( tabulate )
 find_dependency( indicators )
 
@@ -58,8 +57,6 @@ if ( EXISTS ${FEELPP_DIR}/share/feelpp/feel/cmake/modules/swsConfig.cmake )
   find_dependency( sws )
 endif()
 
-find_dependency( NLopt )
-
 # if ( FEELPP_HAS_SPECX )
 #   find_dependency( specx )
 # endif()
@@ -72,3 +69,21 @@ find_dependency( NLopt )
 if(NOT TARGET Feelpp::feelpp_contrib)
   include("${FeelppContrib_CMAKE_DIR}/feelpp-contrib-export-targets.cmake")
 endif()
+
+# Resolve optional dependencies from the installed target, including when
+# FeelppContrib is loaded directly by a downstream project.
+get_target_property(_feelpp_features Feelpp::feelpp_contrib INTERFACE_COMPILE_DEFINITIONS)
+if("FEELPP_HAS_PYBIND11" IN_LIST _feelpp_features)
+  find_dependency(pybind11 CONFIG)
+endif()
+if("FEELPP_HAS_NLOPT" IN_LIST _feelpp_features)
+  find_dependency(NLopt)
+endif()
+unset(_feelpp_features)
+
+# Bundled fmt belongs to the Feelpp export set. Only external fmt needs discovery.
+get_target_property(_feelpp_links Feelpp::feelpp_contrib INTERFACE_LINK_LIBRARIES)
+if("fmt::fmt" IN_LIST _feelpp_links)
+  find_dependency(fmt CONFIG)
+endif()
+unset(_feelpp_links)
