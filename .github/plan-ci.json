@@ -8,7 +8,7 @@
   },
   "fullBuild": {
     "job": "feelpp-full",
-    "targets": ["spack:openmpi"]
+    "targets": ["spack:openmpi5"]
   },
   "profiles": {
     "ci": {
@@ -22,13 +22,13 @@
       },
       "fullBuild": {
         "job": "feelpp-full",
-        "targets": ["spack:openmpi"]
+        "targets": ["spack:openmpi5"]
       }
     },
     "images": {
       "jobs": ["images"],
       "defaults": {
-        "targets": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi"]
+        "targets": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi5"]
       },
       "catalog": {
         "ubuntu:noble": {
@@ -168,7 +168,7 @@
         }
       },
       "groups": {
-        "env-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi"],
+        "env-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie", "spack:openmpi5"],
         "apt-current": ["ubuntu:noble", "ubuntu:resolute", "debian:trixie"],
         "ubuntu": ["ubuntu:noble", "ubuntu:resolute"],
         "noble": ["ubuntu:noble"],

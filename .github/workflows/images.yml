@@ -70,14 +70,14 @@ jobs:
         id: directives
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           RAW_TARGETS: ${{ inputs.targets }}
         run: |
           set -euo pipefail
-          targets="${RAW_TARGETS:-}"
-          if [ -z "${targets}" ]; then
-            targets="env-current"
+          # An override takes precedence over PR title, body and commit directives.
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "message=targets=${RAW_TARGETS:-env-current}" >> "${GITHUB_OUTPUT}"
           fi
-          echo "message=targets=${targets}" >> "${GITHUB_OUTPUT}"
 
       - name: Resolve publication mode
         id: publish
@@ -125,7 +125,7 @@ jobs:
       - name: Debug planner output
         shell: bash
         run: |
-          echo "message: ${{ steps.directives.outputs.message }}"
+          echo "directive_source: ${{ steps.plan.outputs.directive_source }}"
           echo "publish_images: ${{ steps.publish.outputs.publish }}"
           echo "matrix_json: ${{ steps.plan.outputs.matrix_json }}"
           echo "enabled_jobs_json: ${{ steps.plan.outputs.enabled_jobs_json }}"

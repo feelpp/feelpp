@@ -44,15 +44,14 @@ Current CI-oriented image generation support:
 
 - `fpp-pkg image targets`
   - list the OCI image targets declared in `.github/plan-ci.json`
-- `fpp-pkg image bake --target spack:openmpi`
+- `fpp-pkg image bake --target spack:openmpi5`
   - generate a self-contained Docker context plus `docker-bake.json`
 - `fpp-spack image targets`
   - list the Spack-backed OCI image targets declared in `.github/plan-ci.json`
-- `fpp-spack image bake --target spack:openmpi`
+- `fpp-spack image bake --target spack:openmpi5`
   - generate a self-contained Docker context plus `docker-bake.json`
   - the generated image installs the repository-owned Spack environment inside
     an Ubuntu 24.04 base image by default
-  - `spack:openmpi` remains the full-stack baseline
 - `fpp-pkg image bake --target spack:openmpi5 --component feelpp --from-image ghcr.io/feelpp/feelpp-env:spack-openmpi5`
   - generate a Feel++ core builder and runtime image from the OpenMPI 5 Spack
     environment, without building Toolboxes or MOR
@@ -64,11 +63,32 @@ Current CI-oriented image generation support:
 - `fpp-pkg image bake --target spack:mpich --component feelpp --from-image ghcr.io/feelpp/feelpp-env:spack-mpich`
   - generate only the Feel++ core builder and runtime image from that environment
 
-The Feel++ CI workflow keeps the full Spack build by default. To request the
-OpenMPI 5 core component, dispatch `.github/workflows/ci.yml` with
-`targets=spack:openmpi5`, `only=feelpp`, and `spack_components=true`. Set
-`mode=components` explicitly when combining it with other targets. The
-`spack:openmpi` target remains full-build only.
+## Selecting a Spack CI build
+
+The Images workflow builds `spack:openmpi5` as part of `env-current`. It
+uses [cpu/openmpi5](environments/cpu/openmpi5/README.md) on Ubuntu 24.04.
+The full build and the core component use `ghcr.io/feelpp/feelpp-env:spack-openmpi5`.
+
+The Feel++ CI workflow defaults to Ubuntu Noble component jobs in the
+absence of directives. Use these inputs when dispatching `.github/workflows/ci.yml`.
+
+| Inputs | Build |
+| --- | --- |
+| `mode=full` with no target, or `targets=spack` | Full OpenMPI 5 build |
+| `targets=spack:openmpi5`, `spack_components=true` | Feel++, Testsuite, Quickstart, Toolboxes and MOR |
+| `targets=spack:openmpi5`, `spack_components=true`, `only=feelpp` | Feel++ core only |
+| `targets=spack:openmpi` | OpenMPI 4 compatibility build, full only |
+
+The dispatch aliases `openmpi` and `spack-openmpi` still select OpenMPI 4.
+Use `mode=components` explicitly when combining component targets. The
+[Images workflow](../docker/README.md) treats `spack` as a group of all
+Spack environments.
+
+In a pull request, use `targets=spack:openmpi5` to select the environment
+image. The `spack_components` switch is a manual CI input. On paths that
+trigger Feel++ CI, `only=feelpp` with that Spack target still routes to a
+full build unless the switch is enabled.
+
 For the MPICH core, dispatch with `targets=spack:mpich`, `only=feelpp`, and
 `spack_components=true`. The MPICH target has no full, Testsuite, Quickstart,
 Toolboxes, or MOR image jobs.
@@ -88,10 +108,10 @@ those directories into this image build.
 Current environment roles:
 
 - `environments/cpu/openmpi/`
-  - the first supported shared environment
+  - explicit OpenMPI 4 compatibility environment
   - focused on the immediate CPU/OpenMPI PETSc/HPDDM workflow
 - `environments/cpu/openmpi5/`
-  - portable OpenMPI 5 validation environment for Gaya and LUMI-C
+  - default Spack CI environment, portable to Gaya and LUMI-C
   - enables UCX and OFI; LUMI supplies its HPE libfabric/CXI provider through
     site-local Spack configuration
 - `environments/cpu/mpich/`

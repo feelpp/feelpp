@@ -26,13 +26,28 @@ Current supported variant:
   - base development image used by CI to build Feel++ from Ubuntu, Debian, and
     Spack environments
 
-Current planned environment group:
+The Images workflow defaults to the following environment group.
 
 - `env-current`
   - `ubuntu:noble` / `ubuntu-24.04`
   - `ubuntu:resolute` / `ubuntu-26.04`
   - `debian:trixie` / `debian-13`
-  - `spack:openmpi` / `spack-openmpi`
+  - `spack:openmpi5` / `spack-openmpi5`
+
+Select `spack:openmpi` explicitly to build the OpenMPI 4 environment. The
+`spack` group in this workflow selects both OpenMPI versions and MPICH.
+
+To build only the OpenMPI 5 environment, put the following line in the
+initial pull request description.
+
+```text
+targets=spack:openmpi5
+```
+
+The Images workflow reads PR directives before commit directives. Without
+either, it uses the image profile defaults. Editing the description alone
+does not start a build. PR builds do not publish images. Pushes to `develop`
+and `master` keep using `env-current`.
 
 Later planned rows:
 

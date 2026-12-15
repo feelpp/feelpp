@@ -881,9 +881,10 @@ spack:
             self.assertIn('"recommended_groups": [', stdout.getvalue())
             self.assertIn(' full-all', stdout.getvalue())
 
-    def test_spack_openmpi5_bake_supports_component_images(self) -> None:
+    def test_spack_openmpi5_bake_uses_matching_base_and_preset(self) -> None:
         repo_root = self.repo_root()
         for component, expected_base, expected_preset in (
+            ("full", "ghcr.io/feelpp/feelpp-env:spack-openmpi5", "release-clang-spack-cpu-openmpi5"),
             ("feelpp", "ghcr.io/feelpp/feelpp-env:spack-openmpi5", "feelpp-spack-openmpi5"),
             ("toolboxes", "ghcr.io/feelpp/feelpp:spack-openmpi5", "toolboxes-spack-openmpi5"),
             ("mor", "ghcr.io/feelpp/feelpp-toolboxes:spack-openmpi5", "mor-spack-openmpi5"),
@@ -899,11 +900,12 @@ spack:
                 self.assertEqual(rc, 0)
                 bake_file = Path(tmpdir) / "images" / "spack-openmpi5" / "docker-bake.json"
                 payload = json.loads(bake_file.read_text(encoding="utf-8"))
-                builder = payload["target"][component]
-                runtime = payload["target"][f"{component}-runtime"]
+                target = "feelpp-full" if component == "full" else component
+                builder = payload["target"][target]
+                runtime = payload["target"][f"{target}-runtime"]
                 self.assertEqual(builder["args"]["FROM_IMAGE"], expected_base)
                 self.assertEqual(builder["args"]["CMAKE_PRESET"], expected_preset)
-                self.assertEqual(runtime["contexts"]["build_output"], f"target:{component}")
+                self.assertEqual(runtime["contexts"]["build_output"], f"target:{target}")
 
     def test_spack_openmpi_component_image_requires_openmpi5(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

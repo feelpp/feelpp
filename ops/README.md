@@ -150,20 +150,24 @@ CI-oriented Docker generation. Use:
 fpp-pkg image targets
 fpp-pkg image bake --target ubuntu:noble
 fpp-pkg image bake --target debian:trixie
-fpp-pkg image bake --target spack:openmpi
+fpp-pkg image bake --target spack:openmpi5
 ```
 
 for repo-owned OCI planning and bake-file generation, and:
 
 ```bash
 fpp-spack image targets
-fpp-spack image bake --target spack:openmpi
+fpp-spack image bake --target spack:openmpi5
 ```
 
 to generate a bake-ready Docker context and `docker-bake.json` file under the
 packaging job root. The generated target is keyed by the `images` profile in
 [`.github/plan-ci.json`](../.github/plan-ci.json) so OCI image generation stays
 aligned across Ubuntu, Debian, and Spack targets.
+
+The default Spack image and full CI build use OpenMPI 5. See the
+[Spack CI inputs](../packaging/spack/README.md#selecting-a-spack-ci-build)
+for component builds and the explicit OpenMPI 4 target.
 
 The Python tooling in `ops/` should stay source-only. Generated artifacts such
 as `.pytest_cache`, `__pycache__`, and `*.egg-info` must not be kept here.
