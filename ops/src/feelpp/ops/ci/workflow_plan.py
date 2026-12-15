@@ -9,6 +9,7 @@ from .planner_directives import write_github_output
 
 
 COMPONENT_JOBS = ("feelpp", "testsuite", "quickstart", "toolboxes", "mor")
+HOMEBREW_TARGET = "macos:homebrew"
 
 
 def _load_json_value(raw: str, *, default: object) -> object:
@@ -46,15 +47,19 @@ def _as_bool(value: object, *, default: bool) -> bool:
 def _resolve_ci_profile(config: dict[str, object]) -> tuple[dict[str, object], dict[str, dict[str, object]], str, str]:
     profiles = config.get("profiles")
     if not isinstance(profiles, dict):
-        raise ValueError("plan-ci.json must define profiles.ci and profiles.<matrixCatalogProfile>")
+        raise ValueError("plan-ci.json must define profiles.ci and an image catalog")
 
     ci_profile = profiles.get("ci")
     if not isinstance(ci_profile, dict):
         raise ValueError("plan-ci.json must define profiles.ci")
 
-    catalog_profile_name = str(ci_profile.get("matrixCatalogProfile", "")).strip().lower()
+    # Resolve image metadata after separating native targets. Older plans
+    # delegated catalog expansion to ci-matrix-planner for every CI target.
+    catalog_profile_name = str(
+        ci_profile.get("imageCatalogProfile", ci_profile.get("matrixCatalogProfile", ""))
+    ).strip().lower()
     if not catalog_profile_name:
-        raise ValueError("profiles.ci.matrixCatalogProfile is required")
+        raise ValueError("profiles.ci.imageCatalogProfile is required")
 
     catalog_profile = profiles.get(catalog_profile_name)
     if not isinstance(catalog_profile, dict):
@@ -95,6 +100,12 @@ def compute_workflow_plan(
     enabled_jobs: list[str],
     spack_components: bool = False,
 ) -> dict[str, object]:
+    """Split resolved CI targets into native core checks and OCI build matrices.
+
+    The planner has already applied only= and skip= to enabled_jobs. A native
+    target can run only the core in components mode. Unsupported selections
+    produce a warning and leave the other targets unchanged.
+    """
     ci_profile, catalog, _catalog_profile_name, full_job = _resolve_ci_profile(config)
     requested_mode = mode.strip().lower() or "components"
     requested_targets = _lower_unique(targets)
@@ -111,8 +122,19 @@ def compute_workflow_plan(
     full_targets: list[str] = []
     rerouted_full_targets: list[str] = []
     warnings: list[str] = []
+    run_homebrew_core = False
 
     for target in requested_targets:
+        if target == HOMEBREW_TARGET:
+            run_homebrew_core = (
+                requested_mode == "components"
+                and not requested_full
+                and "feelpp" in requested_component_jobs
+            )
+            if not run_homebrew_core:
+                warnings.append(f'target "{target}" supports only the feelpp component and was skipped')
+            continue
+
         row = catalog.get(target)
         if row is None:
             warnings.append(f'ignoring unknown target "{target}"')
@@ -187,6 +209,7 @@ def compute_workflow_plan(
         "full_matrix_json": json.dumps(full_matrix),
         "requested_component_jobs_json": json.dumps(requested_component_jobs),
         "rerouted_full_targets_json": json.dumps(rerouted_full_targets),
+        "run_homebrew_core": str(run_homebrew_core).lower(),
         "run_feelpp": str(run_feelpp).lower(),
         "run_testsuite": str(run_testsuite).lower(),
         "run_quickstart": str(run_quickstart).lower(),

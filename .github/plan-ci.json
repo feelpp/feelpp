@@ -1,6 +1,6 @@
 {
   "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
-  "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich"],
+  "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich", "macos:homebrew"],
   "defaults": {
     "mode": "components",
     "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
@@ -13,8 +13,8 @@
   "profiles": {
     "ci": {
       "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],
-      "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich"],
-      "matrixCatalogProfile": "images",
+      "targets": ["ubuntu:noble", "debian:trixie", "ubuntu:resolute", "spack:openmpi", "spack:openmpi5", "spack:mpich", "macos:homebrew"],
+      "imageCatalogProfile": "images",
       "defaults": {
         "mode": "components",
         "jobs": ["feelpp", "testsuite", "quickstart", "toolboxes", "mor"],

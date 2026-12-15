@@ -167,3 +167,14 @@ aligned across Ubuntu, Debian, and Spack targets.
 
 The Python tooling in `ops/` should stay source-only. Generated artifacts such
 as `.pytest_cache`, `__pycache__`, and `*.egg-info` must not be kept here.
+
+## Select the macOS core check
+
+Use `targets=macos:homebrew` and `only=feelpp` on separate lines in a commit
+message or PR body. The [Homebrew CI guide](../packaging/homebrew/ci/README.md)
+shows the full selection, PR precedence and local verification steps.
+
+The shared planner resolves the target names in `profiles.ci.targets`.
+`feelpp.ops.ci.workflow_plan` separates the native `run_homebrew_core` flag
+before looking up Linux rows in `profiles.ci.imageCatalogProfile`. This keeps
+macOS out of the OCI catalog and preserves the Linux matrices in a mixed request.
