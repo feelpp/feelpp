@@ -15,6 +15,10 @@ Canonical backend entry points:
 - `fpp-pkg spack ...`
 - `fpp-pkg image ...`
 
+To prepare a standalone C++ release archive from the current checkout, run
+`fpp-pkg source --repo-root "$PWD" --output-dir dist-core`. See the
+[core source guide](../packaging/homebrew/core.md) for the inputs and offline build check.
+
 Internal package layout:
 
 - shared workspace/repository helpers live under `feelpp.pkg.core`
