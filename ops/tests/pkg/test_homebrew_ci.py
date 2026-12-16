@@ -4,11 +4,10 @@
 
 """Exercise the checks used by the macOS job without requiring a Mac or MPI."""
 
-from pathlib import Path
 import runpy
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[3]
 CHECKS = runpy.run_path(str(ROOT / "packaging/homebrew/ci/check.py"))
@@ -18,16 +17,18 @@ CHECKS = runpy.run_path(str(ROOT / "packaging/homebrew/ci/check.py"))
 def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isolate files using the same relative paths as the offline build."""
     monkeypatch.chdir(tmp_path)
-    for name in ("logs", "stage", "obj"):
+    for name in ("logs", "stage", "src", "obj"):
         (tmp_path / name).mkdir()
     return tmp_path
 
 
-def test_core_profile_requires_every_exclusion_and_parallel_hdf5(build: Path) -> None:
-    """A missing or enabled feature must fail even when other settings are correct."""
+@pytest.fixture
+def core_profile(build: Path) -> Path:
+    """Write a valid core cache and the matching parallel HDF5 configuration log."""
     lines = [
         "CMAKE_BUILD_TYPE:STRING=Release",
         "FEELPP_COMPONENT:STRING=feelpp",
+        "FEELPP_INSTALL_ONLY:BOOL=ON",
         "FETCHCONTENT_FULLY_DISCONNECTED:BOOL=ON",
         "CMAKE_DISABLE_FIND_PACKAGE_Git:BOOL=ON",
         "FEELPP_ENABLE_TESTS:BOOL=OFF",
@@ -42,15 +43,34 @@ def test_core_profile_requires_every_exclusion_and_parallel_hdf5(build: Path) ->
     output = build / "logs/reconfigure.log"
     output.write_text("HDF5 compiled with parallel support\nOptions | enabled=HDF5;MPI;MPIIO\n")
     cache.write_text("\n".join(lines))
+    return build
+
+
+@pytest.mark.parametrize(
+    ("required", "replacement"),
+    [
+        ("FEELPP_INSTALL_ONLY:BOOL=ON", ""),
+        ("FEELPP_INSTALL_ONLY:BOOL=ON", "FEELPP_INSTALL_ONLY:BOOL=OFF"),
+        ("FEELPP_ENABLE_TOOLBOXES:BOOL=OFF", ""),
+        ("FEELPP_ENABLE_TOOLBOXES:BOOL=OFF", "FEELPP_ENABLE_TOOLBOXES:BOOL=ON"),
+    ],
+)
+def test_core_profile_rejects_missing_or_inverted_settings(
+    core_profile: Path, required: str, replacement: str
+) -> None:
+    """Require installed paths and exclude Toolboxes after reconfiguration."""
+    cache = core_profile / "obj/CMakeCache.txt"
+    cache.write_text(cache.read_text().replace(required, replacement))
+
+    with pytest.raises(ValueError, match=required):
+        CHECKS["check_profile"]()
+
+
+def test_core_profile_requires_parallel_hdf5(core_profile: Path) -> None:
+    """Require explicit parallel HDF5 support even when MPI is enabled."""
     CHECKS["check_profile"]()
 
-    for invalid in [lines[:-1], [*lines[:-1], "FEELPP_ENABLE_TOOLBOXES:BOOL=ON"]]:
-        cache.write_text("\n".join(invalid))
-        with pytest.raises(ValueError, match="TOOLBOXES"):
-            CHECKS["check_profile"]()
-
-    cache.write_text("\n".join(lines))
-    output.write_text("Options | enabled=HDF5;MPI;MPIIO\n")
+    (core_profile / "logs/reconfigure.log").write_text("Options | enabled=HDF5;MPI;MPIIO\n")
     with pytest.raises(ValueError, match="parallel HDF5"):
         CHECKS["check_profile"]()
 
@@ -61,12 +81,25 @@ def test_install_manifest_rejects_escape_by_symlink(build: Path) -> None:
     installed.touch()
     manifest = build / "logs/install_manifest.txt"
     manifest.write_text(str(installed))
-    CHECKS["check_manifest"]()
+    CHECKS["check_manifest"](build / "src", build / "obj")
 
     installed.unlink()
     installed.symlink_to(manifest)
     with pytest.raises(ValueError):
-        CHECKS["check_manifest"]()
+        CHECKS["check_manifest"](build / "src", build / "obj")
+
+
+@pytest.mark.parametrize("root", ["src", "obj"])
+@pytest.mark.parametrize("prefix", [b"#define PATH ", b"\x00\xff"])
+def test_install_rejects_embedded_build_paths(build: Path, root: str, prefix: bytes) -> None:
+    """Scan both generated text and native files, including bytes after a NUL."""
+    installed = build / "stage/library"
+    (build / "logs/install_manifest.txt").write_text(str(installed))
+    installed.write_bytes(prefix + bytes(build / "stage/bin/feelpp_excompiler"))
+    CHECKS["check_manifest"](build / "src", build / "obj")
+    installed.write_bytes(prefix + bytes(build / root / "file.cpp"))
+    with pytest.raises(ValueError, match="contains temporary path"):
+        CHECKS["check_manifest"](build / "src", build / "obj")
 
 
 def test_truncated_info_output_does_not_count_as_verification(build: Path) -> None:
@@ -84,23 +117,31 @@ def test_truncated_info_output_does_not_count_as_verification(build: Path) -> No
 @pytest.mark.parametrize(
     ("measurement", "error"),
     [
-        ("area=1 ranks=2", None),
-        ("area=1 ranks=1", "on 2 ranks"),
-        ("area=nan ranks=2", "Unexpected area"),
-        ("area=1.000000000002 ranks=2", "Unexpected area"),
-        ("area=1 ranks=2\narea=1 ranks=2", "one area measurement"),
+        ("area=1 moment=1.5 ranks=2", None),
+        ("Starting Feel++\narea=1 moment=1.5 ranks=2\nStopping Feel++", None),
+        ("area=1 moment=1.5 ranks=1", "on 2 ranks"),
+        ("area=nan moment=1.5 ranks=2", "Unexpected area"),
+        ("area=1.000000000002 moment=1.5 ranks=2", "Unexpected area"),
+        ("Stopping Feel++", "one area and moment"),
+        ("area=1 ranks=2", "Invalid area and moment"),
+        ("area=1 moment=nan ranks=2", "Unexpected moment"),
+        ("area=1 moment=1.500000000002 ranks=2", "Unexpected moment"),
+        ("area=1 moment=1.5 ranks=2\narea=1 moment=1.5 ranks=2", "one area and moment"),
+        ("area=1 moment=1.5 ranks=2\narea=999 ranks=2", "one area and moment"),
+        ("area=invalid\narea=1 moment=1.5 ranks=2", "one area and moment"),
+        ("area=1 moment=1.5 ranks=2\n  moment=0 ranks=2", "one area and moment"),
     ],
 )
 def test_mpi_area_is_checked_by_case_name(
     build: Path, measurement: str, error: str | None
 ) -> None:
-    """Match the measurement to its requested MPI size even when CTest reorders cases."""
+    """Require one complete measurement per MPI size, ignoring unrelated log lines."""
     report = build / "logs/ctest.xml"
     prefix = build / "stage"
     cases = {
         "area_2": measurement,
         "installed_info_1": f'prefix: "{prefix}"',
-        "area_1": "area=1.0000000000000002 ranks=1",
+        "area_1": "area=1.0000000000000002 moment=1.5000000000000002 ranks=1",
         "installed_info_2": f'prefix: "{prefix}"',
     }
     report.write_text(

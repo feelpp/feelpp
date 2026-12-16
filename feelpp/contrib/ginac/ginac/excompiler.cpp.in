@@ -449,7 +449,7 @@ public:
 				remove_lock_file();
 			};
 
-            std::string firstPathToTry = "@FEELPP_BUILD_DIR@/feelpp/contrib/ginac/tools/ginac-excompiler";
+            std::string firstPathToTry = "@GINAC_EXCOMPILER@";
 
             const char * pathFromEnv = getenv( "FEELPP_EXPRESSION_COMPILER_PATH" );
             if ( pathFromEnv != NULL && pathFromEnv[0] != '\0' )
