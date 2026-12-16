@@ -52,7 +52,7 @@ core)
     /usr/bin/time -lp cmake --build obj --parallel "$tool_jobs" 2>&1 | tee -a logs/build.log
     cmake --install obj > logs/install.log 2>&1
     cp obj/install_manifest.txt logs/
-    "$python" -I check.py manifest
+    "$python" -I check.py manifest "$src" obj
     mv "$src" source-checked
     mv obj build-checked
     ;;

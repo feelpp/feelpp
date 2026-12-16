@@ -21,7 +21,8 @@ compile_src() {
     local std_flag
     std_flag="$(select_std_flag "$compiler")"
 
-    "$compiler" "$std_flag" @_USE_STANDARD_C_HEADERS_@ -I@FEELPP_SOURCE_DIR@/feelpp/contrib/ginac/tools/ -I@CMAKE_INSTALL_PREFIX@/include/feelpp/excompiler -O3 -x c++ -fPIC -shared "$soname_flag" -o "$soname" "$src"
+    "$compiler" "$std_flag" @_USE_STANDARD_C_HEADERS_@ @GINAC_SOURCE_INCLUDE@ \
+        -I"@CMAKE_INSTALL_PREFIX@/include/feelpp/excompiler" -O3 -x c++ -fPIC -shared "$soname_flag" -o "$soname" "$src"
 }
 
 soname=`dirname "$1"`/`basename "$1" .cpp`.so

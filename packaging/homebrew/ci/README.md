@@ -85,16 +85,26 @@ Configure the core with `-DHDF5_NO_FIND_PACKAGE_CONFIG_FILE:BOOL=ON` so CMake's
 configuration aliases it to `hdf5-shared`, which requires the C language in
 the consuming project. The C++-only client uses normal dependency discovery.
 
-After the source and build directories move, CMake finds the installed package in
-a separate consumer. Local MPI startup needs networking.
+The core profile sets `FEELPP_INSTALL_ONLY=ON`. The generated directory macros and
+GiNaC helper use the install prefix. Compiler prefix maps keep absolute source and
+build paths out of diagnostics. The manifest check scans installed files, including
+native binaries, for both temporary roots. Normal development builds keep their
+build-tree lookup paths.
+
+After both directories move, CMake finds the installed package in a separate
+consumer. Local MPI startup needs networking.
 
 ## Unit-square check
 
 The job compiles this example alongside the info client and links only
-`Feelpp::feelpp`. The global integral of one is the area of the domain. Constant
-quadrature is exact on affine triangles. The absolute tolerance of `1e-12` allows
-for floating-point summation error. Both MPI runs must report their actual rank
-counts and pass independently.
+`Feelpp::feelpp`. The integral of one is the area of the unit square. Evaluating
+`expr("x+2*y:x:y")` also requires GiNaC to find `bin/feelpp_excompiler`, compile
+the expression against the installed header and load the result. Each MPI run uses
+a fresh working directory with no `FEELPP_EXPRESSION_COMPILER_PATH` override.
+The first moments of x and y are each 1/2, so the second integral is 3/2.
+Quadrature integrates affine functions exactly on these triangles. The absolute
+tolerance of `1e-12` allows for floating-point summation error. Both MPI runs
+must report their actual rank counts and pass independently.
 
 ```cpp
 #include <cmath>
@@ -104,7 +114,7 @@ counts and pass independently.
 #include <feel/feel.hpp>
 #include <feel/feelfilters/unitsquare.hpp>
 
-//! @test Integrate one over the installed core's unit square on one and two ranks.
+//! @test Integrate a constant and a runtime-compiled expression with the installed core.
 int main( int argc, char** argv )
 {
     using namespace Feel;
@@ -112,9 +122,14 @@ int main( int argc, char** argv )
     auto const mesh = unitSquare( 0.25 );
     auto const area = integrate( _range = elements( mesh ), _expr = cst( 1. ) )
                           .evaluate( true )( 0, 0 );
+    auto const moment = integrate( _range = elements( mesh ), _expr = expr( "x+2*y:x:y" ) )
+                            .evaluate( true )( 0, 0 );
     if ( Environment::isMasterRank() )
         std::cout << std::setprecision( 17 ) << "area=" << area
+                  << " moment=" << moment
                   << " ranks=" << Environment::numberOfProcessors() << '\n';
-    return std::isfinite( area ) && std::abs( area - 1. ) <= 1e-12 ? 0 : 1;
+    constexpr double tolerance = 1e-12;
+    return std::isfinite( area ) && std::abs( area - 1. ) <= tolerance &&
+           std::isfinite( moment ) && std::abs( moment - 1.5 ) <= tolerance ? 0 : 1;
 }
 ```

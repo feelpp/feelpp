@@ -22,7 +22,16 @@
 #
 #
 CONFIGURE_FILE(feelconfig.h.in feelconfig.h  @ONLY)
-CONFIGURE_FILE(feelinfo.h.in feelinfo.h  @ONLY)
+# Limit the packaged lookup paths to the generated header. Build rules still
+# need the actual source and binary directories.
+function(feelpp_configure_info)
+  if(FEELPP_INSTALL_ONLY)
+    set(FEELPP_SOURCE_DIR "${CMAKE_INSTALL_PREFIX}")
+    set(FEELPP_BUILD_DIR "${CMAKE_INSTALL_PREFIX}")
+  endif()
+  configure_file(feelinfo.h.in feelinfo.h @ONLY)
+endfunction()
+feelpp_configure_info()
 
 # Define the two required variables before including
 # the source code for watching a git repository.

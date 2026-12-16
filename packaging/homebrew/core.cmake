@@ -8,6 +8,7 @@ set("CMAKE_PROJECT_Feel++_INCLUDE_BEFORE" "${CMAKE_CURRENT_LIST_FILE}" CACHE FIL
     "Apply the core packaging profile on each Feel++ configuration")
 
 set(FEELPP_COMPONENT feelpp CACHE STRING "Feel++ library and command-line tools")
+set(FEELPP_INSTALL_ONLY ON CACHE BOOL "Use installed paths after the build tree is removed")
 set(FETCHCONTENT_FULLY_DISCONNECTED ON CACHE BOOL "Use only local sources")
 set(CMAKE_DISABLE_FIND_PACKAGE_Git ON CACHE BOOL "Build without a Git checkout")
 set(CMAKE_FIND_APPBUNDLE NEVER CACHE STRING "Use command-line tools from dependency prefixes")

@@ -9,12 +9,13 @@ from __future__ import annotations
 import errno
 import json
 import math
-from pathlib import Path
+import os
 import re
 import socket
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 
 def check_sandbox() -> None:
@@ -30,11 +31,12 @@ def check_sandbox() -> None:
 
 
 def check_profile() -> None:
-    """Reject extra components and serial HDF5 after a second configuration."""
+    """Require installed paths, the core alone and parallel HDF5 after reconfiguration."""
     cache = Path("obj/CMakeCache.txt").read_text().splitlines()
     required = {
         "CMAKE_BUILD_TYPE:STRING=Release",
         "FEELPP_COMPONENT:STRING=feelpp",
+        "FEELPP_INSTALL_ONLY:BOOL=ON",
         "FETCHCONTENT_FULLY_DISCONNECTED:BOOL=ON",
         "CMAKE_DISABLE_FIND_PACKAGE_Git:BOOL=ON",
     }
@@ -50,9 +52,10 @@ def check_profile() -> None:
         raise ValueError("Both MPI and parallel HDF5 are required")
 
 
-def check_manifest() -> None:
-    """Require every installed path, including symlink targets, inside the prefix."""
+def check_manifest(source: Path, build: Path) -> None:
+    """Reject paths outside the prefix and build references in installed files."""
     prefix = Path("stage").resolve(strict=True)
+    roots = [os.fsencode(root.resolve(strict=True)) for root in (source, build)]
     entries = Path("logs/install_manifest.txt").read_text().splitlines()
     if not entries:
         raise ValueError("Empty install manifest")
@@ -60,6 +63,15 @@ def check_manifest() -> None:
         path = Path(entry)
         path.relative_to(prefix)
         path.resolve(strict=True).relative_to(prefix)
+        if path.is_symlink():
+            contents = os.fsencode(path.readlink())
+        elif path.is_file():
+            contents = path.read_bytes()
+        else:
+            continue
+        for root in roots:
+            if root in contents:
+                raise ValueError(f"{path} contains temporary path {os.fsdecode(root)}")
     print(f"Checked {len(entries)} installed paths in {prefix}")
 
 
@@ -78,14 +90,22 @@ def check_clients(report: Path, prefix: Path) -> None:
         if f'prefix: "{prefix}"' not in _output(root, f"installed_info_{ranks}"):
             raise ValueError(f"Incorrect external info prefix on {ranks} ranks")
         output = _output(root, f"area_{ranks}")
-        samples = re.findall(r"^area=(\S+) ranks=(\d+)$", output, re.MULTILINE)
-        if len(samples) != 1 or int(samples[0][1]) != ranks:
-            raise ValueError(f"Expected one area measurement on {ranks} ranks")
-        area = samples[0][0]
-        error = abs(float(area) - 1.0)
-        if not math.isfinite(error) or error > 1e-12:
-            raise ValueError(f"Unexpected area {area} on {ranks} ranks")
-        print(f"ranks={ranks} area={area} expected=1 error={error} tolerance=1e-12")
+        # Count incomplete measurements too, so a valid row cannot hide a second one.
+        rows = [
+            line for line in output.splitlines() if line.lstrip().startswith(("area=", "moment="))
+        ]
+        if len(rows) != 1:
+            raise ValueError(f"Expected one area and moment measurement on {ranks} ranks")
+        sample = re.fullmatch(rf"area=(\S+) moment=(\S+) ranks={ranks}", rows[0])
+        if sample is None:
+            raise ValueError(f"Invalid area and moment measurement on {ranks} ranks")
+
+        area, moment = sample.groups()
+        for name, value, expected in (("area", area, 1.0), ("moment", moment, 1.5)):
+            error = abs(float(value) - expected)
+            if not math.isfinite(error) or error > 1e-12:
+                raise ValueError(f"Unexpected {name} {value} on {ranks} ranks")
+            print(f"ranks={ranks} {name}={value} expected={expected} error={error} tolerance=1e-12")
 
 
 def check_results() -> None:
@@ -125,4 +145,4 @@ if __name__ == "__main__":
         "manifest": check_manifest,
         "results": check_results,
     }
-    checks[sys.argv[1]]()
+    checks[sys.argv[1]](*map(Path, sys.argv[2:]))
