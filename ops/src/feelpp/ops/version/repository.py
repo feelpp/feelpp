@@ -1,8 +1,11 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
 import json
 import os
-import re
 import tempfile
 import unicodedata
 from collections.abc import Callable
@@ -39,7 +42,6 @@ CMAKE_TARGET_PATHS = (
 )
 
 Record = TypeVar("Record", CMakeVersionRecord, MetadataVersionRecord, DebianPackageRecord)
-NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
 def current_timestamp() -> datetime:
@@ -65,15 +67,18 @@ def _git_config(repo_root: Path, key: str) -> str | None:
     return value or None
 
 
-def _name_tokens(raw: str) -> tuple[str, ...]:
-    normalized = unicodedata.normalize("NFKD", raw)
-    ascii_text = "".join(char for char in normalized if not unicodedata.combining(char))
-    lowered = NON_ALNUM_RE.sub(" ", ascii_text.lower())
-    return tuple(token for token in lowered.split() if token)
-
-
 def _normalize_person_name(raw: str) -> str:
-    return " ".join(sorted(_name_tokens(raw)))
+    """Match both name orders while keeping letters and marks across scripts."""
+    characters = []
+    for char in unicodedata.normalize("NFKC", raw.casefold()):
+        # Keep the existing accent-insensitive matching for Latin names.
+        if unicodedata.name(char, "").startswith("LATIN "):
+            char = unicodedata.normalize("NFD", char)[0]
+        if char.isalnum() or unicodedata.category(char).startswith("M"):
+            characters.append(char)
+        else:
+            characters.append(" ")
+    return " ".join(sorted("".join(characters).split()))
 
 
 def _person_name_from_object(payload: object) -> str | None:
@@ -96,6 +101,10 @@ def _format_zenodo_person_name(raw: str) -> str:
     if len(parts) < 2:
         return cleaned
     return f"{parts[-1]}, {' '.join(parts[:-1])}"
+
+
+def _zenodo_person_entry(contributor: GitHubContributor) -> dict[str, object]:
+    return {"name": _format_zenodo_person_name(contributor.display_name), "type": "Researcher"}
 
 
 def _codemeta_person_entry(contributor: GitHubContributor) -> dict[str, object]:
@@ -449,86 +458,90 @@ class VersionRepository:
             changelog_versions=tuple(target.read() for target in self.changelog_targets()),
         )
 
-    def _sync_release_contributors(self, contributors: tuple[GitHubContributor, ...]) -> None:
-        zenodo_path = self.repo_root / ".zenodo.json"
-        if zenodo_path.exists():
-            payload = json.loads(zenodo_path.read_text(encoding="utf-8"))
-            creator_names = {
-                normalized
-                for entry in payload.get("creators", [])
-                if isinstance(entry, dict)
-                if (normalized := _normalize_person_name(str(entry.get("name") or "")))
+    def _sync_release_contributors(
+        self, contributors: tuple[GitHubContributor, ...], *, merge: bool
+    ) -> None:
+        for filename, authors, credits, render in (
+            (".zenodo.json", "creators", "contributors", _zenodo_person_entry),
+            ("codemeta.json", "author", "contributor", _codemeta_person_entry),
+        ):
+            path = self.repo_root / filename
+            if not path.exists():
+                continue
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            previous = payload.get(credits, [])
+            existing = {
+                name.casefold(): entry
+                for entry in previous
+                if (name := _person_name_from_object(entry))
             }
-            existing_by_name = {
-                normalized: entry
-                for entry in payload.get("contributors", [])
-                if isinstance(entry, dict)
-                if (normalized := _normalize_person_name(str(entry.get("name") or "")))
-            }
-            rendered_contributors: list[dict[str, object]] = []
-            seen_names: set[str] = set()
-            for contributor in contributors:
-                normalized_name = _normalize_person_name(contributor.display_name)
-                if not normalized_name or normalized_name in creator_names or normalized_name in seen_names:
-                    continue
-                seen_names.add(normalized_name)
-                existing = existing_by_name.get(normalized_name)
-                if isinstance(existing, dict):
-                    rendered_contributors.append(existing)
-                    continue
-                rendered_contributors.append(
-                    {
-                        "name": _format_zenodo_person_name(contributor.display_name),
-                        "type": "Researcher",
-                    }
-                )
-            payload["contributors"] = rendered_contributors
-            zenodo_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-        codemeta_path = self.repo_root / "codemeta.json"
-        if codemeta_path.exists():
-            payload = json.loads(codemeta_path.read_text(encoding="utf-8"))
             author_names = {
-                normalized
-                for entry in payload.get("author", [])
+                name.casefold()
+                for entry in payload.get(authors, [])
                 if (name := _person_name_from_object(entry))
-                if (normalized := _normalize_person_name(name))
             }
-            existing_by_name = {
-                normalized: entry
-                for entry in payload.get("contributor", [])
-                if (name := _person_name_from_object(entry))
-                if (normalized := _normalize_person_name(name))
-            }
-            rendered_contributors = []
-            seen_names: set[str] = set()
+            # Compare legacy login credits literally, keeping hyphens significant.
+            listed_names = author_names | existing.keys()
+            by_name = {_normalize_person_name(name): entry for name, entry in existing.items()}
+            seen = {_normalize_person_name(name) for name in author_names}
+            updated = previous.copy() if merge else []
+            if merge:
+                seen.update(by_name)
+
             for contributor in contributors:
-                normalized_name = _normalize_person_name(contributor.display_name)
-                if not normalized_name or normalized_name in author_names or normalized_name in seen_names:
+                if merge and (
+                    not (contributor.name or "").strip()
+                    or contributor.login.casefold() in listed_names
+                ):
                     continue
-                seen_names.add(normalized_name)
-                existing = existing_by_name.get(normalized_name)
-                if isinstance(existing, dict):
-                    rendered_contributors.append(existing)
+                name = _normalize_person_name(contributor.display_name)
+                if not name or name in seen:
                     continue
-                rendered_contributors.append(_codemeta_person_entry(contributor))
-            payload["contributor"] = rendered_contributors
-            codemeta_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+                seen.add(name)
+                updated.append(by_name[name] if name in by_name else render(contributor))
+
+            if merge and updated == previous:
+                continue
+            payload[credits] = updated
+            text = json.dumps(payload, indent=2, ensure_ascii=False)
+            path.write_text(text + "\n", encoding="utf-8")
 
     def sync_metadata(
         self,
         *,
         version: SemanticVersion | None = None,
         contributors: tuple[GitHubContributor, ...] | None = None,
+        merge_contributors: bool = False,
         dry_run: bool = False,
     ) -> RepoVersionState:
+        """Synchronize citation versions and optional contributor lists.
+
+        Parameters
+        ----------
+        version
+            Target version. Defaults to the current upstream version.
+        contributors
+            Omit to keep existing credits. An explicit tuple replaces the lists
+            by default, including clearing them with an empty tuple.
+        merge_contributors
+            Append new named contributors from partial release notes. Skip
+            unresolved profiles and people already credited by name or login.
+        dry_run
+            Perform the same updates on private copies.
+
+        Returns
+        -------
+        RepoVersionState
+            Version state after updating or previewing the citation files.
+        """
+
         def apply(repo: VersionRepository) -> RepoVersionState:
             state = repo.read_state()
             target_version = version or state.canonical_upstream_version()
             for target in repo.metadata_targets():
                 target.write(target_version)
             if contributors is not None:
-                repo._sync_release_contributors(contributors)
+                repo._sync_release_contributors(contributors, merge=merge_contributors)
             return repo.read_state()
 
         return self._run_update(apply, dry_run=dry_run)

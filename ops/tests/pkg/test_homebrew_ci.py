@@ -13,6 +13,31 @@ ROOT = Path(__file__).resolve().parents[3]
 CHECKS = runpy.run_path(str(ROOT / "packaging/homebrew/ci/check.py"))
 
 
+@pytest.mark.parametrize(
+    ("version", "build_id"),
+    [("0.112.1", "0"), ("0.112.10", "0"), ("0.112.1-rc.2+gitabc", "abc")],
+)
+def test_installed_version_matches_archive(version: str, build_id: str) -> None:
+    """Keep the build ID separate and compare the entire version, including suffixes."""
+    archive = Path(f"feelpp-{version}.tar.gz")
+    build_line = f"       buildid: {build_id}\n"
+    CHECKS["check_version"](archive, f"version string: {version}\n{build_line}")
+
+    with pytest.raises(ValueError, match="version"):
+        CHECKS["check_version"](archive, f"version string: {version}{build_id}\n{build_line}")
+
+
+@pytest.mark.parametrize(
+    "build_lines",
+    ["", "  buildid:  \n", "buildid: 0\nbuildid: 1\n", "buildid:\n  buildid: 0\n"],
+)
+def test_installed_version_requires_one_build_id(build_lines: str) -> None:
+    """Reject missing, empty or repeated build IDs even when the version matches."""
+    archive = Path("feelpp-0.112.1.tar.gz")
+    with pytest.raises(ValueError, match="build ID"):
+        CHECKS["check_version"](archive, f"version string: 0.112.1\n{build_lines}")
+
+
 @pytest.fixture
 def build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Isolate files using the same relative paths as the offline build."""

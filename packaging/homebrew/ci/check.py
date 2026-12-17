@@ -108,12 +108,26 @@ def check_clients(report: Path, prefix: Path) -> None:
             print(f"ranks={ranks} {name}={value} expected={expected} error={error} tolerance=1e-12")
 
 
+def check_version(archive: Path, info: str) -> None:
+    """Require one exact archive version and one separate, nonempty build ID."""
+    expected = archive.name.removeprefix("feelpp-").removesuffix(".tar.gz")
+    versions = re.findall(r"^version string:[ \t]*(.*)$", info, re.MULTILINE)
+    if versions != [expected]:
+        raise ValueError(f"Expected version {expected} from {archive.name}, got {versions}")
+    build_ids = re.findall(r"^[ \t]*buildid:(.*)$", info, re.MULTILINE)
+    if len(build_ids) != 1 or len(build_ids[0].split()) != 1:
+        raise ValueError("Expected exactly one separate build ID in feelpp_info output")
+
+
 def check_results() -> None:
     """Validate the prefix, mesh ownership, loaded MPI library and integral."""
     logs = Path("logs")
     prefix = Path("stage").resolve(strict=True)
     marker = f'prefix: "{prefix}"'
-    if marker not in (logs / "info.log").read_text():
+    info = (logs / "info.log").read_text()
+    (archive,) = Path("inputs").glob("feelpp-*.tar.gz")
+    check_version(archive, info)
+    if marker not in info:
         raise ValueError("The installed info tool reported another prefix")
     check_clients(logs / "ctest.xml", prefix)
     mesh = json.loads((logs / "square_p2.json").read_text())["mesh"]
