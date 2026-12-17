@@ -231,6 +231,7 @@ class RepoVersionState:
     package_versions: tuple[DebianPackageRecord, ...]
     metadata_versions: tuple[MetadataVersionRecord, ...] = ()
     changelog_versions: tuple[DebianPackageRecord, ...] = ()
+    homebrew: dict[str, str] | None = None
 
     def canonical_upstream_version(self) -> SemanticVersion:
         unique = {str(record.version): record.version for record in self.cmake_versions}
@@ -301,6 +302,7 @@ class RepoVersionState:
                 break
         return {
             "repo_root": str(self.repo_root),
+            **({"homebrew": self.homebrew} if self.homebrew is not None else {}),
             "cmake_versions": cmake_versions,
             "package_versions": package_versions,
             "metadata_versions": metadata_versions,

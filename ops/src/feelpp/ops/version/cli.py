@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from pathlib import Path
 
 from feelpp.ops.common import PREFERRED_VERSION_CLI_NAME
 from feelpp.pkg.config import discover_repo_root
@@ -40,10 +42,25 @@ def command_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _tap(args: argparse.Namespace) -> Path | None:
+    """Use a configured checkout only for stable upstream versions."""
+    if args.tap is not None:
+        return args.tap
+    configured = os.environ.get("FEELPP_HOMEBREW_TAP")
+    if not configured:
+        return None
+    try:
+        version = SemanticVersion.parse(args.version)
+    except ValueError:
+        return None
+    return Path(configured) if version.base == str(version) else None
+
+
 def command_bump(args: argparse.Namespace) -> int:
     repository = VersionRepository(repo_root=args.repo_root)
     state = repository.bump_upstream(
         SemanticVersion.parse(args.version),
+        tap=_tap(args),
         message=args.message,
         dry_run=args.dry_run,
     )
@@ -70,6 +87,7 @@ def command_release(args: argparse.Namespace) -> int:
         previous_tag=args.previous_tag,
         dists=tuple(args.dist) or None,
         spack_targets=tuple(args.spack),
+        tap=_tap(args),
         publication_rows=args.publications_rows,
         publication_since=args.publications_since,
     )
@@ -131,6 +149,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Preview the updated version state without writing files",
     )
+    bump_parser.add_argument(
+        "--tap", type=Path, help="Update the stable formula in this checkout (FEELPP_HOMEBREW_TAP)"
+    )
     bump_parser.set_defaults(func=command_bump)
 
     revision_parser = subparsers.add_parser("revision", help="Packaging revision commands")
@@ -183,6 +204,11 @@ def build_parser() -> argparse.ArgumentParser:
     release_parser.add_argument(
         "version",
         help="Upstream semantic version for GitHub releases or full Debian package version for packaging-only releases",
+    )
+    release_parser.add_argument(
+        "--tap",
+        type=Path,
+        help="Verify the tap and attach the prepared core source pair (FEELPP_HOMEBREW_TAP)",
     )
     release_parser.add_argument(
         "--previous-tag",

@@ -61,7 +61,7 @@ git submodule update --init -- \
 fpp-pkg source --repo-root "$PWD" --ref HEAD --output-dir dist-core
 ```
 
-For a release, replace `HEAD` with the stable tag. The output directory must be new.
+To reproduce an existing release, replace `HEAD` with its tag. The output directory must be new.
 The command reads local Git objects, including the profile and exact submodule revisions
 from the selected tree. It ignores working directory edits and fails on missing inputs.
 For each Git export, including submodules, the command sets `core.autocrlf=false`
@@ -75,6 +75,61 @@ resource forks, clears host ownership and timestamps, and normalizes permissions
 while preserving executable bits. It publishes the tarball and final SHA-256 file
 together. The [CPack rules](source.cmake) apply exclusions inside the export tree,
 even when its parent is named `build`.
+
+## Update the stable formula
+
+Use the builder environment and local submodules described above. Select a separate
+checkout of [feelpp/homebrew-tap](https://github.com/feelpp/homebrew-tap) with the
+single-archive formula. The old preview with ten resources needs a one-time migration.
+Set `FEELPP_HOMEBREW_TAP` once or pass `--tap PATH` to each command.
+
+```sh
+export FEELPP_HOMEBREW_TAP="$PWD/../homebrew-tap"
+uv run --project ops --locked --python 3.11 fpp-version bump 0.112.1 --dry-run
+uv run --project ops --locked --python 3.11 fpp-version bump 0.112.1
+git diff
+git -C "$FEELPP_HOMEBREW_TAP" diff -- Formula/feelpp.rb
+```
+
+The bump prepares private copies of the version files and the formula. It overlays
+only the version files on `HEAD` in a temporary Git index. A dry run exports that
+tree to temporary storage. The actual bump uses `build/releases/v<version>/<tree>/`
+and reports the paths and SHA-256 under `homebrew` in the JSON result. Changelog
+timestamps can change the tree, so use the checksum from the actual bump.
+
+Both fresh and cached archives must pass the core exporter's layout checks.
+The bump also checks the SHA-256, filename and root tree in `SOURCE_REVISIONS`.
+If a cached pair fails validation, move its tree directory aside and rerun the bump.
+
+A dry run or failed export leaves the version files and formula untouched.
+Before applying the bump, the tool checks both checkouts for edits to its inputs.
+If an input changed, review the edit and rerun the command. If a write fails,
+the tool restores only files that still contain its changes. It never stages
+or commits either checkout.
+
+The environment setting applies to stable upstream versions only. Without a
+configured tap, version commands keep their usual behavior. A Debian revision
+bump leaves the formula unchanged.
+
+Review the two changes separately. After merging the upstream version bump,
+use a clean checkout of the pushed release commit with green checks. If its
+tree differs, rerun the same bump there and repeat the archive checks below.
+
+```sh
+uv run --project ops --locked --python 3.11 fpp-version release 0.112.1 \
+  --previous-tag v0.112.0 --dry-run --pretty
+```
+
+The release copies the archive and checksum to a private directory. It repeats
+the archive checks on those copies against the final Git tree and compares the
+URL and digest with the formula. If contributor metadata changes during
+publication, the command stops before committing or tagging. Review that edit
+and regenerate the sources from the updated tree.
+
+Once approved, the release uploads the same two verified copies. Changes to
+the original files during publication cannot affect the upload. The temporary
+directory is removed on success or failure. Verify both downloads before
+merging the tap change. Bottle publication is separate.
 
 ## Check the archive offline
 
@@ -123,8 +178,8 @@ awk '/\([01],0\):/ {
 
 Check that CMake reports parallel HDF5, MPI enabled and Python disabled. Check the
 major, minor and micro version fields and the installed prefix in `feelpp_info`.
-On this revision the combined string also appends the build ID, so an offline build
-of 0.112.0 can display `0.112.00`. Use the release tag for the formula version.
+The combined string also appends the build ID. Use the release version in the
+archive URL so that Homebrew can infer it directly.
 The mesh command exercises METIS and HDF5 on the two installed triangles. Each
 partition should own one triangle and contain the other as a ghost. MPI startup
 may require a local network interface.

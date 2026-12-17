@@ -18,6 +18,12 @@ Canonical backend entry points:
 To prepare a standalone C++ release archive from the current checkout, run
 `fpp-pkg source --repo-root "$PWD" --output-dir dist-core`. See the
 [core source guide](../packaging/homebrew/core.md) for the inputs and offline build check.
+For a stable release, [configure the tap](../packaging/homebrew/core.md#update-the-stable-formula)
+once. `fpp-version bump` edits private copies of the version files and
+`Formula/feelpp.rb`. It checks the source archive layout, SHA-256 and Git tree
+before applying changes, including when reusing an existing archive.
+`fpp-version release` copies the archive and checksum to a private directory,
+verifies those copies and uploads them.
 
 Internal package layout:
 

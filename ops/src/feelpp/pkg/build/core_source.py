@@ -166,11 +166,27 @@ def _normalize_archive(archive: Path, checksum: Path) -> None:
     checksum.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
 
 
-def _verify_archive(archive: Path, checksum: Path) -> None:
-    """Check CPack's digest and the layout under the versioned source root.
+def verify_core_archive(
+    archive: Path, checksum: Path, *, expected_tree: str | None = None
+) -> str:
+    """Check the digest and layout of a standalone Feel++ core archive.
 
-    Raise ``ValueError`` for a mismatched digest or filename, an unexpected
-    path, or a missing or empty required file. This check precedes normalization.
+    Parameters
+    ----------
+    archive, checksum
+        Versioned source tarball and its SHA-256 sidecar.
+    expected_tree
+        When supplied, require this root Git tree in SOURCE_REVISIONS.
+
+    Returns
+    -------
+    str
+        SHA-256 of the verified archive.
+
+    Raises
+    ------
+    ValueError
+        The digest, filename, layout or requested Git tree does not match.
     """
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     if checksum.read_text(encoding="utf-8").split() != [digest, archive.name]:
@@ -195,10 +211,17 @@ def _verify_archive(archive: Path, checksum: Path) -> None:
                 or (parts and parts[0] in _EXCLUDED_COMPONENTS)
             ):
                 raise ValueError(f"Unexpected source archive entry: {path}")
+            if expected_tree is not None and str(path) == "SOURCE_REVISIONS":
+                if not member.isfile() or "SOURCE_REVISIONS" not in required:
+                    raise ValueError("Expected one regular SOURCE_REVISIONS file")
+                with source.extractfile(member) as stream:
+                    if stream.readline(128) != f"{expected_tree}  .\n".encode():
+                        raise ValueError("Core archive belongs to a different Git tree")
             if member.isfile() and member.size:
                 required.discard(str(path))
     if required:
         raise ValueError(f"Missing core sources: {', '.join(sorted(required))}")
+    return digest
 
 
 def _publish(archive: Path, checksum: Path, output: Path) -> Path:
@@ -305,7 +328,7 @@ def build_core_archive(repo: Path, output: Path, *, ref: str = "HEAD") -> Path:
             raise ValueError(f"Expected one core source archive, found {len(archives)}")
         archive = archives[0]
         checksum = archive.with_name(archive.name + ".sha256")
-        _verify_archive(archive, checksum)
+        verify_core_archive(archive, checksum)
         _normalize_archive(archive, checksum)
 
         return _publish(archive, checksum, output)
