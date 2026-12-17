@@ -1,38 +1,44 @@
 from __future__ import annotations
 
-from datetime import datetime
-from pathlib import Path
 import json
 import os
 import re
-from typing import Callable, TypeVar
+import tempfile
 import unicodedata
+from collections.abc import Callable
+from contextlib import ExitStack
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from typing import TypeVar
 
 from feelpp.pkg.config import detect_flavor, discover_repo_root
 from feelpp.pkg.graph import ComponentSpec, load_manifest
 from feelpp.pkg.shell import run_capture
 
+from .homebrew import FORMULA_PATH, update_formula
 from .models import (
+    CMakeVersionRecord,
     DebianPackageRecord,
     DebianPackageVersion,
     GitHubContributor,
     MaintainerIdentity,
+    MetadataVersionRecord,
     RepoVersionState,
     SemanticVersion,
 )
 from .targets import (
-    CMakeVersionTarget,
     CitationCffVersionTarget,
+    CMakeVersionTarget,
     DebianChangelogTarget,
     JsonMetadataVersionTarget,
 )
-
 
 CMAKE_TARGET_PATHS = (
     ("feelpp", Path("feelpp.version.cmake")),
 )
 
-T = TypeVar("T")
+Record = TypeVar("Record", CMakeVersionRecord, MetadataVersionRecord, DebianPackageRecord)
 NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 
 
@@ -104,6 +110,55 @@ def _codemeta_person_entry(contributor: GitHubContributor) -> dict[str, object]:
     return entry
 
 
+def _checkout_state(state: RepoVersionState, root: Path) -> RepoVersionState:
+    """Report checkout paths for records read from the private version files."""
+
+    def relocate(records: tuple[Record, ...]) -> tuple[Record, ...]:
+        return tuple(
+            replace(record, path=root / record.path.relative_to(state.repo_root))
+            for record in records
+        )
+
+    return replace(
+        state,
+        repo_root=root,
+        cmake_versions=relocate(state.cmake_versions),
+        metadata_versions=relocate(state.metadata_versions),
+        package_versions=relocate(state.package_versions),
+        changelog_versions=relocate(state.changelog_versions),
+    )
+
+
+def _replace_version_file(path: Path, expected: bytes, content: bytes) -> None:
+    """Replace one file on its own filesystem after a final check for edits."""
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        replacement = Path(tmp) / path.name
+        replacement.write_bytes(content)
+        replacement.chmod(path.stat().st_mode & 0o777)
+        if path.read_bytes() != expected:
+            raise RuntimeError(f"File changed during version update: {path}")
+        replacement.replace(path)
+
+
+def _apply_version_files(originals: dict[Path, bytes], copies: dict[Path, Path]) -> None:
+    """Check all inputs before writing and undo only our own changes on failure."""
+    updates = {path: copy.read_bytes() for path, copy in copies.items()}
+    for path, original in originals.items():
+        if path.read_bytes() != original:
+            raise RuntimeError(f"File changed during export: {path}")
+
+    def restore(path: Path) -> None:
+        if path.is_file() and path.read_bytes() == updates[path]:
+            _replace_version_file(path, updates[path], originals[path])
+
+    with ExitStack() as rollback:
+        for path, content in updates.items():
+            if content != originals[path]:
+                _replace_version_file(path, originals[path], content)
+                rollback.callback(restore, path)
+        rollback.pop_all()
+
+
 class VersionRepository:
     def __init__(self, repo_root: str | Path | None = None) -> None:
         self.repo_root = Path(repo_root).expanduser().resolve() if repo_root else discover_repo_root()
@@ -171,17 +226,49 @@ class VersionRepository:
             unique[target.path] = None
         return tuple(unique.keys())
 
-    def _run_with_rollback(self, operation: Callable[[], T]) -> T:
-        snapshots = {
-            path: path.read_text(encoding="utf-8")
-            for path in self._mutable_paths()
-            if path.exists()
-        }
+    def _run_update(
+        self,
+        operation: Callable[[VersionRepository], RepoVersionState],
+        *,
+        dry_run: bool,
+        tap: Path | None = None,
+    ) -> RepoVersionState:
+        """Isolate previews and Homebrew exports from both live checkouts."""
+        if not dry_run and tap is None:
+            return operation(self)
+
+        paths = self._mutable_paths()
         try:
-            return operation()
-        finally:
-            for path, content in snapshots.items():
-                path.write_text(content, encoding="utf-8")
+            with tempfile.TemporaryDirectory(prefix="feelpp-version-") as tmp:
+                private = VersionRepository(Path(tmp) / "source")
+                copies = {p: private.repo_root / p.relative_to(self.repo_root) for p in paths}
+                private_tap = Path(tmp) / "tap"
+                if tap is not None:
+                    copies[tap / FORMULA_PATH] = private_tap / FORMULA_PATH
+                originals = {path: path.read_bytes() for path in copies}
+                for path, copy in copies.items():
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_bytes(originals[path])
+
+                state = _checkout_state(operation(private), self.repo_root)
+                if tap is not None:
+                    source = update_formula(
+                        self.repo_root,
+                        private_tap,
+                        state.canonical_upstream_version(),
+                        paths,
+                        work_tree=private.repo_root,
+                        dry_run=dry_run,
+                    )
+                    source["formula"] = str(tap / FORMULA_PATH)
+                    state = replace(state, homebrew=source)
+                if not dry_run:
+                    if self._mutable_paths() != paths:
+                        raise RuntimeError("Version file list changed during export")
+                    _apply_version_files(originals, copies)
+                return state
+        except OSError as exc:
+            raise RuntimeError(f"Cannot prepare version files: {exc}") from exc
 
     def _component_section_headers(self, component: str) -> tuple[str, ...]:
         return (
@@ -332,14 +419,14 @@ class VersionRepository:
         dists: tuple[str, ...] | None = None,
         dry_run: bool = False,
     ) -> RepoVersionState:
-        def apply() -> RepoVersionState:
-            state = self.read_state()
+        def apply(repo: VersionRepository) -> RepoVersionState:
+            state = repo.read_state()
             canonical = state.canonical_upstream_version()
-            manifest = self.manifest()
+            manifest = repo.manifest()
             resolved_identity = identity or resolve_maintainer_identity(self.repo_root)
             resolved_timestamp = timestamp or current_timestamp()
 
-            for target in self._selected_changelog_targets(dists):
+            for target in repo._selected_changelog_targets(dists):
                 component = manifest.components[target.component]
                 target.prepend_entry(
                     DebianPackageVersion.parse(component.package_version(canonical.debian_upstream, target.dist)),
@@ -347,9 +434,9 @@ class VersionRepository:
                     identity=resolved_identity,
                     timestamp=resolved_timestamp,
                 )
-            return self.read_state()
+            return repo.read_state()
 
-        return self._run_with_rollback(apply) if dry_run else apply()
+        return self._run_update(apply, dry_run=dry_run)
 
     def read_state(self) -> RepoVersionState:
         cmake_versions = tuple(target.read() for target in self.cmake_targets())
@@ -435,43 +522,44 @@ class VersionRepository:
         contributors: tuple[GitHubContributor, ...] | None = None,
         dry_run: bool = False,
     ) -> RepoVersionState:
-        def apply() -> RepoVersionState:
-            state = self.read_state()
+        def apply(repo: VersionRepository) -> RepoVersionState:
+            state = repo.read_state()
             target_version = version or state.canonical_upstream_version()
-            for target in self.metadata_targets():
+            for target in repo.metadata_targets():
                 target.write(target_version)
             if contributors is not None:
-                self._sync_release_contributors(contributors)
-            return self.read_state()
+                repo._sync_release_contributors(contributors)
+            return repo.read_state()
 
-        return self._run_with_rollback(apply) if dry_run else apply()
+        return self._run_update(apply, dry_run=dry_run)
 
     def bump_upstream(
         self,
         version: SemanticVersion,
         *,
+        tap: Path | None = None,
         message: str = "New upstream release",
         identity: MaintainerIdentity | None = None,
         timestamp: datetime | None = None,
         dry_run: bool = False,
     ) -> RepoVersionState:
-        def apply() -> RepoVersionState:
+        def apply(repo: VersionRepository) -> RepoVersionState:
             resolved_identity = identity or resolve_maintainer_identity(self.repo_root)
             resolved_timestamp = timestamp or current_timestamp()
-            manifest = self.manifest()
+            manifest = repo.manifest()
 
-            for target in self.cmake_targets():
+            for target in repo.cmake_targets():
                 target.write(version)
 
-            for target in self.metadata_targets():
+            for target in repo.metadata_targets():
                 target.write(version)
 
             for component_name in manifest.components:
-                self._reset_component_package_revisions(component_name)
+                repo._reset_component_package_revisions(component_name)
 
-            refreshed_manifest = self.manifest()
+            refreshed_manifest = repo.manifest()
 
-            for target in self.changelog_targets():
+            for target in repo.changelog_targets():
                 target.prepend_entry(
                     DebianPackageVersion.parse(
                         refreshed_manifest.components[target.component].package_version(
@@ -483,9 +571,9 @@ class VersionRepository:
                     identity=resolved_identity,
                     timestamp=resolved_timestamp,
                 )
-            return self.read_state()
+            return repo.read_state()
 
-        return self._run_with_rollback(apply) if dry_run else apply()
+        return self._run_update(apply, dry_run=dry_run, tap=tap)
 
     def bump_revision(
         self,
@@ -496,27 +584,27 @@ class VersionRepository:
         dists: tuple[str, ...] | None = None,
         dry_run: bool = False,
     ) -> RepoVersionState:
-        def apply() -> RepoVersionState:
-            state = self.read_state()
+        def apply(repo: VersionRepository) -> RepoVersionState:
+            state = repo.read_state()
             canonical = state.canonical_upstream_version()
             state.require_matching_package_upstreams(expected=canonical)
-            manifest = self.manifest()
+            manifest = repo.manifest()
 
             resolved_identity = identity or resolve_maintainer_identity(self.repo_root)
             resolved_timestamp = timestamp or current_timestamp()
 
             for component in manifest.components.values():
-                self._apply_component_dist_revision_bump(
+                repo._apply_component_dist_revision_bump(
                     component,
                     upstream=canonical,
                     dists=dists,
                 )
 
-            return self.sync_changelogs(
+            return repo.sync_changelogs(
                 message=message,
                 identity=resolved_identity,
                 timestamp=resolved_timestamp,
                 dists=dists,
             )
 
-        return self._run_with_rollback(apply) if dry_run else apply()
+        return self._run_update(apply, dry_run=dry_run)

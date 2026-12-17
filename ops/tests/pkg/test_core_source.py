@@ -293,9 +293,9 @@ def test_validate_archive(tmp_path: Path, entry: str, error: str) -> None:
         source.addfile(tarfile.TarInfo(f"feelpp-1/{entry}"))
     checksum.write_text(f"wrong  {archive.name}\n")
     with pytest.raises(ValueError, match="Invalid checksum"):
-        core_source._verify_archive(archive, checksum)
+        core_source.verify_core_archive(archive, checksum)
     checksum.write_text(
         f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n"
     )
     with pytest.raises(ValueError, match=error):
-        core_source._verify_archive(archive, checksum)
+        core_source.verify_core_archive(archive, checksum)

@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
-from functools import cmp_to_key
-from pathlib import Path
 import gzip
 import json
 import lzma
@@ -10,8 +7,11 @@ import os
 import re
 import subprocess
 import tempfile
+from dataclasses import replace
+from functools import cmp_to_key
+from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 from feelpp.pkg.config import detect_channel, detect_flavor
 from feelpp.pkg.graph import load_manifest
@@ -19,7 +19,7 @@ from feelpp.pkg.image import normalize_package_version_tag
 from feelpp.pkg.oci.common import branch_tag_suffix
 from feelpp.pkg.shell import run_capture, run_checked
 
-from .publications import HalPublicationService
+from .homebrew import check_homebrew
 from .models import (
     ContainerAvailabilityCheck,
     DebianPackageVersion,
@@ -28,8 +28,8 @@ from .models import (
     ReleasePlan,
     SemanticVersion,
 )
+from .publications import HalPublicationService
 from .repository import VersionRepository
-
 
 OCI_REPOSITORY = os.getenv("FEELPP_PKG_OCI_REPOSITORY") or "feelpp/feelpp"
 OCI_REGISTRY = os.getenv("FEELPP_PKG_OCI_REGISTRY") or "ghcr.io"
@@ -168,6 +168,7 @@ class ReleaseService:
         previous_tag: str | None = None,
         dists: tuple[str, ...] | None = None,
         spack_targets: tuple[str, ...] = (),
+        tap: Path | None = None,
         publication_rows: int | None = None,
         publication_since: str | None = None,
     ) -> ReleasePlan:
@@ -180,37 +181,62 @@ class ReleaseService:
             publication_rows=publication_rows,
             publication_since=publication_since,
         )
+        with tempfile.TemporaryDirectory(prefix="feelpp-release-") as tmp:
+            return self._execute_plan(plan, Path(tmp), tap=tap, dry_run=dry_run)
+
+    def _execute_plan(
+        self, plan: ReleasePlan, directory: Path, *, tap: Path | None, dry_run: bool
+    ) -> ReleasePlan:
+        """Keep verified assets and notes private until the upload finishes."""
+        assets: list[str] = []
+        if tap is not None:
+            if plan.release_kind != "upstream" or plan.repo_slug != "feelpp/feelpp":
+                raise ValueError("Homebrew assets require an upstream feelpp/feelpp release")
+            version = SemanticVersion.parse(plan.requested_version)
+            tree = self._git_capture(["rev-parse", "--verify", plan.head_sha + "^{tree}"]).strip()
+            try:
+                archive, checksum, digest = check_homebrew(
+                    self.repo_root, tap, version, tree, snapshot=directory
+                )
+            except OSError as exc:
+                raise RuntimeError(f"Cannot read Homebrew files: {exc}") from exc
+            assets = [str(archive), str(checksum)]
+            notes = (
+                f"### Standalone Feel++ core for Homebrew\n\n"
+                f"Download `{archive.name}` and `{checksum.name}` from the release assets.\n\n"
+                f"SHA-256 `{digest}`"
+            )
+            plan = replace(plan, package_notes=f"{plan.package_notes}\n\n{notes}")
         if dry_run:
             return plan
 
-        release_head_sha = self._sync_release_metadata(plan)
+        notes_path = directory / "notes.md"
+        notes_path.write_text(self._render_release_notes(plan), encoding="utf-8")
+        release_head_sha = self._sync_release_metadata(plan, require_unchanged=bool(assets))
+        if assets and release_head_sha != plan.head_sha:
+            raise RuntimeError(
+                "HEAD changed during Homebrew validation. Prepare the release again."
+            )
         run_checked(
             ["git", "tag", "-a", plan.tag, "-m", plan.title, release_head_sha],
             cwd=self.repo_root,
         )
         run_checked(["git", "push", "origin", f"refs/tags/{plan.tag}"], cwd=self.repo_root)
 
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as handle:
-            handle.write(self._render_release_notes(plan))
-            notes_path = Path(handle.name)
-
-        try:
-            command = [
-                "gh",
-                "release",
-                "create",
-                plan.tag,
-                "--verify-tag",
-                "--title",
-                plan.title,
-                "--notes-file",
-                str(notes_path),
-            ]
-            if plan.prerelease:
-                command.append("--prerelease")
-            run_checked(command, cwd=self.repo_root)
-        finally:
-            notes_path.unlink(missing_ok=True)
+        command = [
+            "gh",
+            "release",
+            "create",
+            plan.tag,
+            "--verify-tag",
+            "--title",
+            plan.title,
+            "--notes-file",
+            str(notes_path),
+        ]
+        if plan.prerelease:
+            command.append("--prerelease")
+        run_checked([*command, *assets], cwd=self.repo_root)
         return replace(plan, head_sha=release_head_sha)
 
     def _current_branch(self) -> str:
@@ -399,11 +425,16 @@ class ReleaseService:
         status = self._git_capture(["status", "--short", "--", *metadata_paths]).strip()
         return bool(status)
 
-    def _sync_release_metadata(self, plan: ReleasePlan) -> str:
+    def _sync_release_metadata(self, plan: ReleasePlan, *, require_unchanged: bool = False) -> str:
         release_version = self._release_semver(plan.requested_version)
         self.repository.sync_metadata(version=release_version, contributors=self._release_contributors(plan))
         if not self._metadata_paths_changed():
             return self._git_capture(["rev-parse", "HEAD"]).strip()
+        if require_unchanged:
+            raise RuntimeError(
+                "Release metadata changed locally. Review and commit it, then regenerate "
+                "the Homebrew archive with fpp-version bump before tagging."
+            )
 
         metadata_paths = self._metadata_path_args()
         run_checked(["git", "add", "--", *metadata_paths], cwd=self.repo_root)

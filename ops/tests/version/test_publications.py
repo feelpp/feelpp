@@ -143,6 +143,7 @@ class PublicationsTests(VersionRepoMixin, unittest.TestCase):
                 dry_run=False,
                 previous_tag=None,
                 dists=None,
+                tap=None,
                 publication_rows=7,
                 publication_since="2026-01-01",
                 spack_targets=(),
