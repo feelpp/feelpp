@@ -94,6 +94,18 @@ build-tree lookup paths.
 After both directories move, CMake finds the installed package in a separate
 consumer. Local MPI startup needs networking.
 
+The check requires exactly one version line matching the full archive version
+and one separate `buildid` line with a nonempty ID. A standalone build of
+`feelpp-0.112.1.tar.gz` with the default build ID reports
+
+```text
+version string: 0.112.1
+       buildid: 0
+```
+
+The check rejects a missing, blank or repeated build ID. It also rejects
+`0.112.10` as the version of this archive, even if a separate ID is present.
+
 ## Unit-square check
 
 The job compiles this example alongside the info client and links only

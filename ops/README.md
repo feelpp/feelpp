@@ -25,6 +25,21 @@ before applying changes, including when reusing an existing archive.
 `fpp-version release` copies the archive and checksum to a private directory,
 verifies those copies and uploads them.
 
+GitHub release notes cover only the changes since the previous tag.
+`fpp-version release` appends newly identified contributors to `.zenodo.json`
+and `codemeta.json`. Existing credits keep their order and details, including
+affiliations. Missing notes leave those credits intact.
+
+The release skips bots, failed profile lookups and profiles without a display
+name. A later sync can add the person once a name is available. If an earlier
+release already credited the GitHub login, that entry stays in place. Matching
+also checks creators and authors, recognizes both name orders and preserves
+Unicode spelling in the output.
+
+If new credits change the prepared Homebrew tree, the release stops before
+tagging. Review and commit the metadata, then repeat `fpp-version bump` to
+regenerate the archive, checksum and formula together.
+
 Internal package layout:
 
 - shared workspace/repository helpers live under `feelpp.pkg.core`

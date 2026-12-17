@@ -1,3 +1,7 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
 import gzip
@@ -427,7 +431,11 @@ class ReleaseService:
 
     def _sync_release_metadata(self, plan: ReleasePlan, *, require_unchanged: bool = False) -> str:
         release_version = self._release_semver(plan.requested_version)
-        self.repository.sync_metadata(version=release_version, contributors=self._release_contributors(plan))
+        self.repository.sync_metadata(
+            version=release_version,
+            contributors=self._release_contributors(plan),
+            merge_contributors=True,
+        )
         if not self._metadata_paths_changed():
             return self._git_capture(["rev-parse", "HEAD"]).strip()
         if require_unchanged:
@@ -469,17 +477,20 @@ class ReleaseService:
         return tuple(contributors)
 
     def _github_contributor(self, login: str) -> GitHubContributor | None:
+        """Only add a named person when the profile lookup succeeds."""
         try:
             payload = json.loads(run_capture(["gh", "api", f"users/{login}"], cwd=self.repo_root))
-        except (FileNotFoundError, RuntimeError, ValueError, json.JSONDecodeError):
-            return GitHubContributor(login=login, name=None)
+        except (OSError, subprocess.CalledProcessError, RuntimeError, ValueError):
+            return None
 
-        if str(payload.get("type") or "").strip().lower() == "bot":
+        if not isinstance(payload, dict) or str(payload.get("type")).strip().lower() == "bot":
+            return None
+        name = payload.get("name")
+        if not isinstance(name, str) or not name.strip():
             return None
 
         resolved_login = str(payload.get("login") or login).strip() or login
-        resolved_name = str(payload.get("name") or "").strip() or None
-        return GitHubContributor(login=resolved_login, name=resolved_name)
+        return GitHubContributor(login=resolved_login, name=name.strip())
 
     def _render_release_notes(self, plan: ReleasePlan) -> str:
         sections = [plan.package_notes.strip()]

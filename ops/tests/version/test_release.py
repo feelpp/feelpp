@@ -1,9 +1,14 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
-from unittest import mock
 import json
-import unittest
+import subprocess
 import tempfile
+import unittest
+from unittest import mock
 
 from feelpp.ops.version.models import GitHubContributor, SemanticVersion
 from feelpp.ops.version.release import GENERATED_NOTES_UNAVAILABLE, ReleaseService
@@ -354,6 +359,107 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
             contributors = service._release_contributors(plan)
 
             self.assertEqual(contributors, ())
+
+    def test_release_keeps_credits_when_notes_have_no_new_people(self) -> None:
+        """A missing profile followed by a resolved creator must never add a login."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = self.make_repo(tmpdir)
+            service = ReleaseService(root)
+            files = [root / ".zenodo.json", root / "codemeta.json", root / "CITATION.cff"]
+            original = [path.read_bytes() for path in files]
+            note = "Fix by @prudhomm"
+
+            for notes, response in (
+                (GENERATED_NOTES_UNAVAILABLE, None),
+                (note, subprocess.CalledProcessError(1, ["gh", "api"])),
+                (note, "invalid JSON"),
+                (note, '{"login": "prudhomm", "name": null}'),
+                (note, '{"login": "prudhomm", "name": "  "}'),
+                (note, json.dumps({"login": "prudhomm", "name": "Christophe Prud'homme"})),
+            ):
+                plan = mock.Mock(
+                    requested_version="0.111.0-preview.13", generated_notes_preview=notes
+                )
+                with (
+                    self.subTest(response=response),
+                    mock.patch("feelpp.ops.version.release.run_capture", side_effect=[response]),
+                    mock.patch.object(service, "_git_capture", return_value=""),
+                ):
+                    service._sync_release_metadata(plan, require_unchanged=True)
+                    self.assertEqual([path.read_bytes() for path in files], original)
+
+    def test_release_keeps_login_credits_and_distinct_unicode_names(self) -> None:
+        """A resolved login stays credited once and Unicode names survive repeat syncs."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = self.make_repo(tmpdir)
+            service = ReleaseService(root)
+            service.repository.sync_metadata(contributors=(GitHubContributor(login="legacy"),))
+            plan = mock.Mock(
+                requested_version="0.111.0-preview.13",
+                generated_notes_preview="Fix by @Legacy, @first, @second, @third and @unknown",
+            )
+            people = (
+                GitHubContributor(login="Legacy", name="Existing Person"),
+                GitHubContributor(login="first", name="张伟"),
+                GitHubContributor(login="second", name="李伟"),
+                GitHubContributor(login="third", name="张 Wei"),
+                GitHubContributor(login="unknown"),
+            )
+            with (
+                mock.patch.object(service, "_github_contributor", side_effect=people * 2),
+                mock.patch.object(service, "_git_capture", return_value=""),
+            ):
+                for _ in range(2):
+                    service._sync_release_metadata(plan)
+
+            zenodo = json.loads((root / ".zenodo.json").read_text(encoding="utf-8"))
+            codemeta = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                [entry["name"] for entry in zenodo["contributors"]],
+                ["legacy", "张伟", "李伟", "Wei, 张"],
+            )
+            self.assertEqual(
+                codemeta["contributor"],
+                [
+                    {"@type": "Person", "name": "legacy"},
+                    {"@type": "Person", "name": "张伟"},
+                    {"@type": "Person", "name": "李伟"},
+                    {"@type": "Person", "givenName": "张", "familyName": "Wei"},
+                ],
+            )
+
+    def test_release_appends_new_people_once_and_preserves_credit_details(self) -> None:
+        """Partial notes keep prior affiliations and order across repeated syncs."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = self.make_repo(tmpdir)
+            service = ReleaseService(root)
+            plan = mock.Mock(
+                requested_version="0.111.0-preview.13", generated_notes_preview="Fix by @Philand"
+            )
+            person = GitHubContributor(login="Philand", name="Philippe Pincon")
+            with (
+                mock.patch.object(service, "_github_contributor", return_value=person),
+                mock.patch.object(service, "_git_capture", return_value=""),
+            ):
+                for _ in range(2):
+                    service._sync_release_metadata(plan)
+
+            zenodo = json.loads((root / ".zenodo.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                zenodo["contributors"],
+                [
+                    {"name": "Saigre, Thomas", "affiliation": "IRMA", "type": "Researcher"},
+                    {"name": "Pincon, Philippe", "type": "Researcher"},
+                ],
+            )
+            codemeta = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
+            self.assertEqual(
+                codemeta["contributor"],
+                [
+                    {"@type": "Person", "givenName": "Thomas", "familyName": "Saigre"},
+                    {"@type": "Person", "givenName": "Philippe", "familyName": "Pincon"},
+                ],
+            )
 
     def test_execute_release_commits_metadata_before_tag(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
