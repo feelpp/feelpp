@@ -197,6 +197,21 @@ for component builds and the explicit OpenMPI 4 target.
 The Python tooling in `ops/` should stay source-only. Generated artifacts such
 as `.pytest_cache`, `__pycache__`, and `*.egg-info` must not be kept here.
 
+## Docker authentication for package builds
+
+The [Docker packaging workflow](../.github/workflows/pkg-docker.yml) gives each
+job a private `DOCKER_CONFIG` under `RUNNER_TEMP` before Docker setup. Both
+`feelpp` and `feelpp-dev` use the same login within that job. This lets one
+distribution log out of GHCR while another is still pushing images on the
+same host. Keep automatic logout enabled.
+
+Run the isolation checks without building or publishing images. The logout
+test uses the Docker CLI with dummy credentials and needs no daemon or registry.
+
+```bash
+uv run --project ops --locked --extra test python -m pytest -q ops/tests/test_ci_pkg_docker.py
+```
+
 ## Select the macOS core check
 
 The [Homebrew workflow](../.github/workflows/ci-homebrew.yml) builds the native
