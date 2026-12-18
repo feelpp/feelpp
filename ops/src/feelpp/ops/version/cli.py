@@ -1,3 +1,7 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
 import argparse
@@ -9,13 +13,14 @@ from pathlib import Path
 from feelpp.ops.common import PREFERRED_VERSION_CLI_NAME
 from feelpp.pkg.config import discover_repo_root
 
-from .models import SemanticVersion
+from .models import ReleasePlan, SemanticVersion
 from .publications import HalPublicationService
 from .release import ReleaseService
 from .repository import VersionRepository
 
 
-def _format_release_plan(plan) -> str:
+def _format_release_plan(plan: ReleasePlan) -> str:
+    """Show the same Markdown that the release command passes to GitHub."""
     lines = [
         f"Release: {plan.title}",
         f"Tag: {plan.tag}",
@@ -28,10 +33,7 @@ def _format_release_plan(plan) -> str:
         f"Dry run: {'yes' if plan.dry_run else 'no'}",
     ]
 
-    lines.extend(["", "Package notes:", plan.package_notes])
-
-    if plan.generated_notes_preview:
-        lines.extend(["", "Generated notes preview:", plan.generated_notes_preview])
+    lines.extend(["", plan.release_notes])
 
     return "\n".join(lines)
 
@@ -235,7 +237,7 @@ def build_parser() -> argparse.ArgumentParser:
     release_parser.add_argument(
         "--pretty",
         action="store_true",
-        help="Print the release plan in a human-readable format instead of JSON.",
+        help="Print the release summary followed by the GitHub Markdown body.",
     )
     release_parser.add_argument(
         "--publications-rows",

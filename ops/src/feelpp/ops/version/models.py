@@ -1,9 +1,14 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
+from .release_notes import GENERATED_NOTES_UNAVAILABLE, InstallationNotes
 
 SEMVER_RE = re.compile(
     r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
@@ -21,7 +26,7 @@ class SemanticVersion:
     build: str | None = None
 
     @classmethod
-    def parse(cls, raw: str) -> "SemanticVersion":
+    def parse(cls, raw: str) -> SemanticVersion:
         match = SEMVER_RE.match(raw.strip())
         if not match:
             raise ValueError(f"Invalid semantic version: {raw}")
@@ -34,7 +39,7 @@ class SemanticVersion:
         )
 
     @classmethod
-    def from_debian_upstream(cls, raw: str) -> "SemanticVersion":
+    def from_debian_upstream(cls, raw: str) -> SemanticVersion:
         semver_text = raw
         if "~" in semver_text:
             base, prerelease = semver_text.split("~", 1)
@@ -80,7 +85,7 @@ class DebianPackageVersion:
     epoch: str | None = None
 
     @classmethod
-    def parse(cls, raw: str) -> "DebianPackageVersion":
+    def parse(cls, raw: str) -> DebianPackageVersion:
         candidate = raw.strip()
         epoch = None
         remainder = candidate
@@ -100,14 +105,16 @@ class DebianPackageVersion:
     def semver(self) -> SemanticVersion:
         return SemanticVersion.from_debian_upstream(self.upstream)
 
-    def with_upstream(self, upstream: str, *, revision: int | str | None = None) -> "DebianPackageVersion":
+    def with_upstream(
+        self, upstream: str, *, revision: int | str | None = None
+    ) -> DebianPackageVersion:
         return DebianPackageVersion(
             upstream=upstream,
             revision=str(self.revision if revision is None else revision),
             epoch=self.epoch,
         )
 
-    def increment_revision(self) -> "DebianPackageVersion":
+    def increment_revision(self) -> DebianPackageVersion:
         if not self.revision.isdigit():
             raise ValueError(f"Cannot increment non-numeric Debian revision: {self.revision}")
         return DebianPackageVersion(
@@ -212,15 +219,20 @@ class PackageAvailabilityCheck:
 
 @dataclass(frozen=True)
 class ContainerAvailabilityCheck:
+    """Keep the original candidate list and the exact reference found in the registry."""
+
     dist: str
     artifact_type: str
     candidate_refs: tuple[str, ...]
+    verified_ref: str | None = None
 
-    def as_dict(self) -> dict[str, str]:
+    def as_dict(self) -> dict[str, object]:
+        """Include the selected tag so a dry run can explain a fallback."""
         return {
             "dist": self.dist,
             "artifact_type": self.artifact_type,
             "candidate_refs": list(self.candidate_refs),
+            "verified_ref": self.verified_ref,
         }
 
 
@@ -318,6 +330,13 @@ class RepoVersionState:
 
 @dataclass(frozen=True)
 class ReleasePlan:
+    """Verified release inputs and the Markdown shared by preview and publication.
+
+    `package_notes` accepts Markdown in its original positional or keyword slot.
+    The release service also keeps the optional sections until it can insert
+    the verified Homebrew recipe without parsing the rendered Markdown.
+    """
+
     requested_version: str
     release_kind: str
     tag: str
@@ -333,8 +352,20 @@ class ReleasePlan:
     package_checks: tuple[PackageAvailabilityCheck, ...]
     container_checks: tuple[ContainerAvailabilityCheck, ...]
     dry_run: bool
+    publication_notes: str = ""
+    installation: InstallationNotes | None = field(default=None, kw_only=True, repr=False)
+
+    @property
+    def release_notes(self) -> str:
+        """Collect installation instructions, GitHub changes and optional HAL records."""
+        changes = self.generated_notes_preview
+        if changes == GENERATED_NOTES_UNAVAILABLE:
+            changes = ""
+        sections = (self.package_notes, changes, self.publication_notes)
+        return "\n\n".join(section.strip() for section in sections if section.strip())
 
     def as_dict(self) -> dict[str, object]:
+        """Expose the complete release body alongside its source sections."""
         return {
             "requested_version": self.requested_version,
             "release_kind": self.release_kind,
@@ -347,6 +378,8 @@ class ReleasePlan:
             "head_sha": self.head_sha,
             "prerelease": self.prerelease,
             "package_notes": self.package_notes,
+            "release_notes": self.release_notes,
+            "publication_notes": self.publication_notes,
             "generated_notes_preview": self.generated_notes_preview,
             "package_checks": [check.as_dict() for check in self.package_checks],
             "container_checks": [check.as_dict() for check in self.container_checks],

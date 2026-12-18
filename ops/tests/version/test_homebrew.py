@@ -19,6 +19,7 @@ import pytest
 from feelpp.ops.version import cli, homebrew, release
 from feelpp.ops.version.cli import main
 from feelpp.ops.version.models import ReleasePlan, SemanticVersion
+from feelpp.ops.version.release_notes import InstallationNotes, SpackRecipe
 from feelpp.ops.version.repository import VersionRepository
 
 from ops.tests.version.support import VersionRepoMixin
@@ -321,6 +322,11 @@ def test_stale_preview_is_rejected(tmp_path: Path, preview: Path, change: str) -
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> release.ReleaseService:
     """Replace remote release checks and every Git or GitHub side effect."""
+    installation = InstallationNotes(
+        packaging="## Packaging",
+        spack=(SpackRecipe("Linux", "openmpi5", "linux-preset", "spack.yaml"),),
+        containers="## Containers",
+    )
     plan = ReleasePlan(
         requested_version="1.2.3",
         release_kind="upstream",
@@ -332,8 +338,10 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> release.ReleaseS
         channel="testing",
         head_sha="c" * 40,
         prerelease=False,
-        package_notes="Packages",
-        generated_notes_preview="",
+        package_notes=installation.render(),
+        installation=installation,
+        generated_notes_preview="## What's Changed",
+        publication_notes="## Recent Publications using Feel++",
         package_checks=(),
         container_checks=(),
         dry_run=False,
@@ -354,7 +362,39 @@ def test_release_preview_lists_both_assets(service: release.ReleaseService, prev
     assert hashlib.sha256(archive.read_bytes()).hexdigest() in plan.package_notes
     assert f"`{_ARCHIVE}`" in plan.package_notes
     assert f"`{_ARCHIVE}.sha256`" in plan.package_notes
+    expected = [
+        "## Packaging",
+        "## Recipes",
+        "### Homebrew",
+        "### Spack",
+        "## Containers",
+        "## What's Changed",
+        "## Recent Publications using Feel++",
+    ]
+    assert [line for line in plan.release_notes.splitlines() if line.startswith("#")] == expected
+    assert "[Recipes](#recipes) · Homebrew and Spack | macOS and Linux" in plan.release_notes
+    assert "once the tap lists 1.2.3" in plan.release_notes
+    assert "brew test feelpp/tap/feelpp" in plan.release_notes
+    assert f"/releases/download/v1.2.3/{_ARCHIVE}.sha256)" in plan.release_notes
+    assert plan.as_dict()["release_notes"] == plan.release_notes
     service.repository.sync_metadata.assert_not_called()
+    release.run_checked.assert_not_called()
+
+
+def test_tap_check_preserves_existing_package_markdown(
+    service: release.ReleaseService, preview: Path
+) -> None:
+    """A plan created from Markdown alone can still include the verified core archive."""
+    guide = "## Packaging\n\nCustom installation instructions."
+    service.prepare_release.return_value = replace(
+        service.prepare_release.return_value, package_notes=guide, installation=None
+    )
+
+    plan = service.execute_release("1.2.3", tap=preview, dry_run=True)
+
+    assert plan.package_notes.count(guide) == 1
+    assert plan.package_notes.index(guide) < plan.package_notes.index("### Homebrew")
+    assert f"`{_ARCHIVE}`" in plan.release_notes
     release.run_checked.assert_not_called()
 
 
@@ -376,6 +416,7 @@ def test_upload_uses_verified_bytes(
 ) -> None:
     """Replacing both originals after verification cannot change either upload."""
     plan = service.prepare_release.return_value
+    expected_notes = service.execute_release("1.2.3", tap=preview, dry_run=True).release_notes
     service._git_capture.side_effect = [_TREE, plan.head_sha]
     directory = service.repo_root / "build/releases/v1.2.3" / _TREE
     pair = {p.name: p.read_bytes() for p in directory.iterdir()}
@@ -394,6 +435,7 @@ def test_upload_uses_verified_bytes(
         assert {p.name: p.read_bytes() for p in paths} == pair
         assert all(p.parent != directory for p in paths)
         notes = Path(command[command.index("--notes-file") + 1])
+        assert notes.read_text(encoding="utf-8") == expected_notes
         assert hashlib.sha256(pair[_ARCHIVE]).hexdigest() in notes.read_text()
         uploaded.extend(paths)
         if upload_fails:

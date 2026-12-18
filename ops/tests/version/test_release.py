@@ -15,6 +15,17 @@ from feelpp.ops.version.release import GENERATED_NOTES_UNAVAILABLE, ReleaseServi
 
 from ops.tests.version.support import VersionRepoMixin
 
+_DOCKER = "feelpp.ops.version.release.subprocess.run"
+_INDEX = "\n\n".join(
+    f"Package: {name}\nVersion: 0.111.0~preview.13-2"
+    for name in (
+        "python3-feelpp",
+        "python3-feelpp-toolboxes",
+        "python3-feelpp-mor",
+        "libfeelpp-dev",
+    )
+)
+
 
 class ReleaseTests(VersionRepoMixin, unittest.TestCase):
     def test_release_can_use_a_previous_tag_outside_head_ancestry(self) -> None:
@@ -35,21 +46,27 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
                 mock.patch.object(service, "_ensure_head_pushed"),
                 mock.patch.object(service, "_ensure_tag_absent"),
                 mock.patch.object(service, "_ensure_github_checks_green"),
-                mock.patch.object(service, "_ensure_package_available"),
-                mock.patch.object(service, "_ensure_container_available"),
+                mock.patch.object(service, "_verified_packages", side_effect=tuple),
+                mock.patch(_DOCKER, return_value=mock.Mock(returncode=0)),
                 mock.patch.object(service, "_publication_notes", return_value=""),
-                mock.patch.object(service, "_generated_notes_preview", return_value="Notes") as notes,
+                mock.patch.object(
+                    service, "_generated_notes_preview", return_value="Notes"
+                ) as notes,
                 mock.patch("feelpp.ops.version.release.run_checked") as run_checked,
             ):
                 plan = service.execute_release(
-                    "0.112.0", dry_run=True, previous_tag="v0.111.0",
+                    "0.112.0",
+                    dry_run=True,
+                    previous_tag="v0.111.0",
                 )
 
             self.assertEqual(plan.previous_tag, "v0.111.0")
             self.assertFalse(plan.prerelease)
             notes.assert_called_once_with(
-                repo_slug="feelpp/feelpp", tag="v0.112.0",
-                head_sha="abc123", previous_tag="v0.111.0",
+                repo_slug="feelpp/feelpp",
+                tag="v0.112.0",
+                head_sha="abc123",
+                previous_tag="v0.111.0",
             )
             run_checked.assert_not_called()
 
@@ -82,37 +99,36 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
                     raise AssertionError(f"Unexpected git command: {args}")
                 return git_outputs[key]
 
-            with mock.patch.object(service, "_git_capture", side_effect=fake_git_capture):
-                with mock.patch.object(service, "_ensure_github_checks_green") as gh_checks:
-                    with mock.patch.object(service, "_ensure_package_available") as apt_checks:
-                        with mock.patch.object(service, "_ensure_container_available") as container_checks:
-                            with mock.patch.object(
-                                service,
-                                "_generated_notes_preview",
-                                return_value="## What's Changed\n* Fix packaging",
-                            ):
-                                with mock.patch.object(
-                                    service,
-                                    "_publication_notes",
-                                    return_value="## Recent Publications using Feel++\n\n- [Paper](https://hal.science/hal-1)",
-                                ):
-                                    plan = service.execute_release("0.111.0-preview.13", dry_run=True)
+            changes = "## What's Changed\n* Fix packaging"
+            papers = "## Recent Publications using Feel++\n\n- [Paper](https://hal.science/hal-1)"
+            with (
+                mock.patch.object(service, "_git_capture", side_effect=fake_git_capture),
+                mock.patch.object(service, "_ensure_github_checks_green") as gh_checks,
+                mock.patch.object(service, "_fetch_package_index", return_value=_INDEX) as fetch,
+                mock.patch(_DOCKER, return_value=mock.Mock(returncode=0)) as docker,
+                mock.patch.object(service, "_generated_notes_preview", return_value=changes),
+                mock.patch.object(service, "_publication_notes", return_value=papers),
+            ):
+                plan = service.execute_release("0.111.0-preview.13", dry_run=True)
 
             gh_checks.assert_called_once()
-            self.assertGreaterEqual(apt_checks.call_count, 1)
-            self.assertGreaterEqual(container_checks.call_count, 1)
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(docker.call_count, 4)
             self.assertEqual(plan.tag, "v0.111.0-preview.13")
-            self.assertIn("## Packages", plan.package_notes)
+            self.assertIn("## Packaging", plan.package_notes)
+            self.assertIn("| Ubuntu 24.04 | `noble`", plan.package_notes)
+            self.assertIn("| Ubuntu 26.04 | `resolute`", plan.package_notes)
             self.assertIn(
-                "APT packages available for: `noble (ubuntu 24.04), resolute (ubuntu 26.04)`",
-                plan.package_notes,
+                "sudo apt install python3-feelpp=0.111.0~preview.13-2", plan.package_notes
             )
-            self.assertIn("### ubuntu/noble (24.04)", plan.package_notes)
-            self.assertIn("sudo apt install python3-feelpp", plan.package_notes)
-            self.assertIn("## Recent Publications using Feel++", plan.package_notes)
-            self.assertIn("docker pull ghcr.io/feelpp/feelpp:noble-v0.111.0-preview.13", plan.package_notes)
-            self.assertIn("apptainer pull oras://ghcr.io/feelpp/feelpp:noble-v0.111.0-preview.13-sif", plan.package_notes)
-            self.assertIn("## What's Changed", plan.generated_notes_preview)
+            self.assertIn("sudo apt install libfeelpp-dev=0.111.0~preview.13-2", plan.package_notes)
+            self.assertNotIn("python3-feelpp-mor", plan.package_notes.split("### resolute")[1])
+            self.assertNotIn("Recipes", plan.package_notes)
+            ref = "ghcr.io/feelpp/feelpp:noble-v0.111.0-preview.13"
+            self.assertIn(f"docker pull {ref}", plan.package_notes)
+            self.assertIn(f"apptainer pull feelpp-noble.sif oras://{ref}-sif", plan.package_notes)
+            self.assertEqual(plan.generated_notes_preview, changes)
+            self.assertEqual(plan.release_notes, f"{plan.package_notes}\n\n{changes}\n\n{papers}")
 
     def test_release_prepare_rejects_stale_metadata(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -132,11 +148,16 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
             )
             service = ReleaseService(repo_root)
 
-            with mock.patch.object(service, "_git_capture", side_effect=AssertionError("unexpected git")):
+            with mock.patch.object(
+                service, "_git_capture", side_effect=AssertionError("unexpected git")
+            ):
                 synced = service.repository.sync_metadata()
 
             self.assertEqual(str(synced.canonical_upstream_version()), "0.111.0-preview.13")
-            self.assertIn('"version": "v0.111.0-preview.13"', (repo_root / "codemeta.json").read_text(encoding="utf-8"))
+            self.assertIn(
+                '"version": "v0.111.0-preview.13"',
+                (repo_root / "codemeta.json").read_text(encoding="utf-8"),
+            )
 
     def test_release_can_include_published_spack_full_image(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -163,16 +184,19 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
             def fake_git_capture(args: list[str], *, check: bool = True) -> str:
                 return git_outputs[tuple(args)]
 
-            with mock.patch.object(service, "_git_capture", side_effect=fake_git_capture):
-                with mock.patch.object(service, "_ensure_github_checks_green"):
-                    with mock.patch.object(service, "_ensure_package_available"):
-                        with mock.patch.object(service, "_ensure_container_available") as container_check:
-                            with mock.patch.object(service, "_publication_notes", return_value=""):
-                                with mock.patch.object(service, "_generated_notes_preview", return_value=""):
-                                    plan = service.execute_release(
-                                        "0.111.0-preview.13", dry_run=True,
-                                        dists=("noble",), spack_targets=("openmpi5",),
-                                    )
+            with (
+                mock.patch.object(service, "_git_capture", side_effect=fake_git_capture),
+                mock.patch.object(service, "_ensure_github_checks_green"),
+                mock.patch.object(service, "_fetch_package_index", return_value=_INDEX),
+                mock.patch(_DOCKER, return_value=mock.Mock(returncode=0)) as container_check,
+                mock.patch.object(service, "_publication_notes", return_value=""),
+                mock.patch.object(service, "_generated_notes_preview", return_value=""),
+            ):
+                plan = service.execute_release(
+                    "0.111.0-preview.13", dry_run=True,
+                    dists=("noble",), spack_targets=("openmpi5",),
+                )
+            self.assertNotIn("## Recipes", plan.package_notes)
 
             spack_ref = "ghcr.io/feelpp/feelpp:spack-openmpi5-full"
             self.assertIn(f"docker pull {spack_ref}", plan.package_notes)
@@ -216,29 +240,32 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
                     raise AssertionError(f"Unexpected git command: {args}")
                 return git_outputs[key]
 
-            with mock.patch.object(service, "_git_capture", side_effect=fake_git_capture):
-                with mock.patch.object(service, "_ensure_github_checks_green") as gh_checks:
-                    with mock.patch.object(service, "_ensure_package_available") as apt_checks:
-                        with mock.patch.object(service, "_ensure_container_available") as container_checks:
-                            with mock.patch.object(
-                                service,
-                                "_generated_notes_preview",
-                                return_value="## What's Changed\n* Scoped release",
-                            ):
-                                with mock.patch.object(service, "_publication_notes", return_value=""):
-                                    plan = service.execute_release(
-                                        "0.111.0-preview.13",
-                                        dry_run=True,
-                                        dists=("noble",),
-                                    )
+            with (
+                mock.patch.object(service, "_git_capture", side_effect=fake_git_capture),
+                mock.patch.object(service, "_ensure_github_checks_green") as gh_checks,
+                mock.patch.object(service, "_fetch_package_index", return_value=_INDEX) as fetch,
+                mock.patch(_DOCKER, side_effect=[mock.Mock(returncode=i) for i in (0, 1, 0)]),
+                mock.patch.object(
+                    service, "_generated_notes_preview", return_value=GENERATED_NOTES_UNAVAILABLE
+                ),
+                mock.patch.object(service, "_publication_notes", return_value=""),
+            ):
+                plan = service.execute_release(
+                    "0.111.0-preview.13", dry_run=True, dists=("noble",)
+                )
 
             gh_checks.assert_called_once()
-            self.assertEqual(apt_checks.call_count, 3)
-            self.assertEqual(container_checks.call_count, 2)
+            fetch.assert_called_once()
             self.assertEqual({check.dist for check in plan.package_checks}, {"noble"})
             self.assertEqual({check.dist for check in plan.container_checks}, {"noble"})
-            self.assertIn("APT packages available for: `noble (ubuntu 24.04)`", plan.package_notes)
-            self.assertIn("Omitted distros in this release: `resolute`", plan.package_notes)
+            self.assertIn("This release omits resolute.", plan.package_notes)
+            self.assertNotIn("resolute-v", plan.package_notes)
+            self.assertNotIn("/ubuntu/resolute", plan.package_notes)
+            self.assertEqual(plan.release_notes, plan.package_notes)
+            ref = "ghcr.io/feelpp/feelpp:noble-v0.111.0-preview.13"
+            self.assertIn(f"oras://{ref}_sif", plan.package_notes)
+            self.assertNotIn(f"{ref}-sif", plan.package_notes)
+            self.assertEqual(plan.container_checks[1].verified_ref, f"{ref}_sif")
 
     def test_generated_notes_preview_uses_github_release_notes_api(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -504,19 +531,23 @@ class ReleaseTests(VersionRepoMixin, unittest.TestCase):
             def fake_run_checked(args, *, cwd=None, **kwargs) -> None:
                 checked_commands.append([str(arg) for arg in args])
 
-            with mock.patch.object(service, "_git_capture", side_effect=fake_git_capture):
-                with mock.patch.object(service, "_ensure_github_checks_green"):
-                    with mock.patch.object(service, "_ensure_package_available"):
-                        with mock.patch.object(service, "_ensure_container_available"):
-                            with mock.patch.object(service, "_generated_notes_preview", return_value="## What's Changed\n* Fix packaging"):
-                                with mock.patch.object(service, "_publication_notes", return_value=""):
-                                    with mock.patch.object(
-                                        service,
-                                        "_release_contributors",
-                                        return_value=(GitHubContributor(login="Philand", name="Philippe Pincon"),),
-                                    ):
-                                        with mock.patch("feelpp.ops.version.release.run_checked", side_effect=fake_run_checked):
-                                            plan = service.execute_release("0.111.0-preview.13", dry_run=False)
+            with (
+                mock.patch.object(service, "_git_capture", side_effect=fake_git_capture),
+                mock.patch.object(service, "_ensure_github_checks_green"),
+                mock.patch.object(service, "_fetch_package_index", return_value=_INDEX),
+                mock.patch(_DOCKER, return_value=mock.Mock(returncode=0)),
+                mock.patch.object(
+                    service, "_generated_notes_preview", return_value="## What's Changed\n* Fix"
+                ),
+                mock.patch.object(service, "_publication_notes", return_value=""),
+                mock.patch.object(
+                    service,
+                    "_release_contributors",
+                    return_value=(GitHubContributor(login="Philand", name="Philippe Pincon"),),
+                ),
+                mock.patch("feelpp.ops.version.release.run_checked", side_effect=fake_run_checked),
+            ):
+                plan = service.execute_release("0.111.0-preview.13", dry_run=False)
 
             self.assertEqual(plan.head_sha, "fedcba")
             self.assertIn(["git", "add", "--", "codemeta.json", ".zenodo.json", "CITATION.cff"], checked_commands)

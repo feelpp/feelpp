@@ -1,12 +1,17 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
-from unittest import mock
 import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 
-from feelpp.ops.version.cli import build_parser as build_version_parser, main as version_main
+from feelpp.ops.version.cli import build_parser as build_version_parser
+from feelpp.ops.version.cli import main as version_main
 
 from ops.tests.version.support import VersionRepoMixin
 
@@ -85,8 +90,7 @@ class CliTests(VersionRepoMixin, unittest.TestCase):
                 previous_tag = "v0.111.0-preview.12"
                 prerelease = True
                 dry_run = True
-                package_notes = "## Packages\n\n- APT packages available for: `noble, trixie`"
-                generated_notes_preview = "* abc123 Test commit"
+                release_notes = "## Packaging\n\n## What's Changed\n\n* abc123 Test commit"
                 package_checks = (
                     mock.Mock(
                         dist="noble",
@@ -118,8 +122,7 @@ class CliTests(VersionRepoMixin, unittest.TestCase):
             )
             output = stdout.getvalue()
             self.assertIn("Release: v0.111.0-preview.13", output)
-            self.assertIn("Package notes:", output)
-            self.assertIn("Generated notes preview:", output)
+            self.assertTrue(output.endswith(f"\n\n{FakePlan.release_notes}\n"))
             self.assertNotIn("Package checks:", output)
             self.assertNotIn("Container checks:", output)
 
