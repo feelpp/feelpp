@@ -25,7 +25,7 @@ before applying changes, including when reusing an existing archive.
 `fpp-version release` copies the archive and checksum to a private directory,
 verifies those copies and uploads them.
 
-GitHub release notes cover only the changes since the previous tag.
+The GitHub changelog covers changes since the previous tag.
 `fpp-version release` appends newly identified contributors to `.zenodo.json`
 and `codemeta.json`. Existing credits keep their order and details, including
 affiliations. Missing notes leave those credits intact.
@@ -106,14 +106,59 @@ fpp-version release 0.111.0-preview.13 --dist noble --dist trixie --dry-run --pr
 to inspect the desired package versions and then align Debian changelog heads with
 that central version state. Upstream GitHub releases stay tied to the upstream
 semantic version, while `--dist` lets release validation and notes cover only the
-distros shipped in that release. `release --dry-run --pretty` shows the explicit
-Feel++ packaging availability notes, install/pull commands for the released
-distros, plus GitHub-generated release notes preview, without the lower-level
-validation detail blocks. Flavor and distro release versions are sourced from
-the packaging catalog in [`.github/plan-ci.json`](../.github/plan-ci.json).
-Use `--spack openmpi5` to verify the published Spack full image and include its
-Docker pull command in the release notes. Spack image tags track the branch and
-are not versioned like the Noble and Trixie package images.
+distros shipped in that release.
+
+The checkout determines how `fpp-version release` interprets `1.2.3-1`. An exact
+upstream match takes precedence. Otherwise, a packaging update must match every
+selected package version. Publication uses the same decision when updating
+`CITATION.cff`, `codemeta.json` and `.zenodo.json`.
+
+| Checkout version | Selected Debian version | Release tag | Citation version |
+| --- | --- | --- | --- |
+| `1.2.3` | `1.2.3-1` | `pkg/1.2.3-1` | `v1.2.3` |
+| `1.2.3-1` | `1.2.3~1-1` | `v1.2.3-1` | `v1.2.3-1` |
+
+Packaging updates omit source recipes. A Debian revision alone leaves citation
+versions unchanged. New contributors can still trigger a metadata update.
+
+### Preview a GitHub release
+
+Start from the clean, pushed release checkout. For a stable release with a
+[prepared Homebrew tap](../packaging/homebrew/core.md#update-the-stable-formula),
+run the following example from the repository root with the matching version,
+previous tag and local tap path.
+
+```sh
+uv run --project ops --locked --python 3.11 fpp-version release 0.112.1 \
+  --previous-tag v0.112.0 --tap "$FEELPP_HOMEBREW_TAP" --dry-run --pretty
+```
+
+The dry run checks the release inputs without creating a tag, publishing assets
+or updating the tap. After the plan summary, `--pretty` prints the Markdown that
+would go to GitHub. Omit `--pretty` and pipe the JSON to `jq -r .release_notes`
+to save just the body. The installation guide links to the available methods.
+
+| Section | What appears in the release |
+| --- | --- |
+| Packaging | Selected Debian and Ubuntu suites, APT channel and exact package versions. The C++ command appears where the index includes the matching `libfeelpp-dev`. Suites share commands only when their packages match. |
+| Recipes | With `--tap` or `FEELPP_HOMEBREW_TAP`, the verified Apple Silicon core archive, checksum and conditional tap commands. Native Spack builds appear for macOS and Linux when the upstream checkout contains the environment manifest and both CMake presets. |
+| Containers | Linux x86-64 Docker and Apptainer commands for the verified registry tags, including the actual `-sif` or `_sif` suffix. Add `--spack openmpi5` to check and list the rolling full Docker image separately from native Spack builds. |
+
+Suite versions come from the [packaging catalog](../.github/plan-ci.json).
+The JSON fields `package_notes`, `generated_notes_preview` and `publication_notes`
+provide the installation guide, GitHub changes and HAL publications separately.
+The body skips unavailable sections. Each `container_checks` entry records the
+successful `verified_ref` alongside the original `candidate_refs`.
+
+If `CMakePresets.json` is unreadable or either preset collection is missing or
+isn't a list, the guide omits the native Spack instructions. It ignores individual
+entries with invalid names and keeps platforms with valid configure and build
+presets. The APT, Homebrew and container checks still run as requested.
+
+Python callers can continue passing Markdown to
+`feelpp.ops.version.models.ReleasePlan` through `package_notes=` or its original
+positional argument. Read `plan.package_notes` for that guide and
+`plan.release_notes` for the complete GitHub body.
 
 Use `--previous-tag` to pin the release notes baseline, including when the
 previous release tag is outside the current branch's ancestry. Otherwise, the
@@ -126,6 +171,8 @@ publications are shown and `--since` to limit the slice to a release-specific
 window. The release command mirrors those controls with
 `--publications-rows` and `--publications-since`. The default HAL publication
 settings live in [`ops/pyproject.toml`](./pyproject.toml).
+
+### Shared operational tools
 
 The `feelpp.ops.common` namespace is the shared home for cross-tool support
 code such as naming, future logging helpers, and execution/runtime helpers.

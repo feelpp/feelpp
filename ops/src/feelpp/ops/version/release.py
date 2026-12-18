@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
-from feelpp.pkg.config import detect_channel, detect_flavor
+from feelpp.pkg.config import detect_channel
 from feelpp.pkg.graph import load_manifest
 from feelpp.pkg.image import normalize_package_version_tag
 from feelpp.pkg.oci.common import branch_tag_suffix
@@ -33,13 +33,34 @@ from .models import (
     SemanticVersion,
 )
 from .publications import HalPublicationService
+from .release_notes import (
+    GENERATED_NOTES_UNAVAILABLE,
+    InstallationNotes,
+    container_notes,
+    homebrew_notes,
+    packaging_notes,
+    spack_recipes,
+)
 from .repository import VersionRepository
 
 OCI_REPOSITORY = os.getenv("FEELPP_PKG_OCI_REPOSITORY") or "feelpp/feelpp"
 OCI_REGISTRY = os.getenv("FEELPP_PKG_OCI_REGISTRY") or "ghcr.io"
 APPTAINER_TAG_SUFFIXES = ("-sif", "_sif")
-GENERATED_NOTES_UNAVAILABLE = "* GitHub-generated release notes preview unavailable."
 GITHUB_LOGIN_RE = re.compile(r"(?<![A-Za-z0-9/])@(?P<login>[A-Za-z0-9][A-Za-z0-9-]*(?:\[[A-Za-z0-9-]+\])?)")
+
+
+def _apt_versions(index: str) -> set[tuple[str, str]]:
+    """Keep package and version fields together across Debian control paragraphs."""
+    entries = set()
+    for stanza in re.split(r"\r?\n[ \t]*\r?\n", index):
+        fields = {}
+        for line in stanza.splitlines():
+            if line.startswith(("Package:", "Version:")):
+                name, _, value = line.partition(":")
+                fields[name] = value.strip()
+        if "Package" in fields and "Version" in fields:
+            entries.add((fields["Package"], fields["Version"]))
+    return entries
 
 
 class ReleaseService:
@@ -58,6 +79,13 @@ class ReleaseService:
         publication_rows: int | None = None,
         publication_since: str | None = None,
     ) -> ReleasePlan:
+        """Check release inputs and prepare sections before any tap snapshot or Git write.
+
+        An exact upstream version takes precedence over a Debian revision with
+        the same spelling. A packaging update must match every selected suite.
+        Native Spack recipes depend on the checkout. The optional Spack targets
+        add registry checks for rolling images only.
+        """
         state = self.repository.read_state()
         canonical_upstream = state.canonical_upstream_version()
         state.require_matching_package_upstreams(expected=canonical_upstream)
@@ -66,9 +94,14 @@ class ReleaseService:
         selected_dists = sorted(dist_versions)
         omitted_dists = sorted({record.dist for record in state.package_versions} - set(selected_dists))
 
+        # A Debian revision like 1.2.3-1 is also valid SemVer. Prefer an exact
+        # upstream match, then an exact match across the selected package versions.
+        package_match = {str(version) for version in dist_versions.values()} == {requested_version}
         try:
             requested_semver = SemanticVersion.parse(requested_version)
         except ValueError:
+            requested_semver = None
+        if package_match and requested_semver != canonical_upstream:
             requested_semver = None
 
         requested_package: DebianPackageVersion | None = None
@@ -114,32 +147,34 @@ class ReleaseService:
         self._ensure_tag_absent(tag)
         self._ensure_github_checks_green(repo_slug, head_sha)
 
-        package_checks = self._package_checks(selected_records, channel=channel)
-        for check in package_checks:
-            self._ensure_package_available(check)
+        required = self._package_checks(selected_records, channel=channel)
+        package_checks = self._verified_packages(required)
 
         spack_checks = self._spack_container_checks(spack_targets, branch=branch)
-        container_checks = self._container_checks(dist_versions) + spack_checks
-        for check in container_checks:
-            self._ensure_container_available(check)
+        container_checks = tuple(
+            replace(check, verified_ref=self._ensure_container_available(check))
+            for check in self._container_checks(dist_versions) + spack_checks
+        )
 
         if previous_tag is not None:
             self._git_capture(["rev-parse", "--verify", f"refs/tags/{previous_tag}"])
         else:
             previous_tag = self._previous_tag(tag)
-        package_notes = self._package_notes(
-            package_versions_by_dist=dist_versions,
-            package_checks=package_checks,
-            channel=channel,
-            omitted_dists=omitted_dists,
-            spack_checks=spack_checks,
+        recipes = (
+            spack_recipes(self.repo_root, repo_slug, tag) if release_kind == "upstream" else ()
+        )
+        installation = InstallationNotes(
+            packaging=packaging_notes(
+                package_checks, self._packaging_target_metadata(), channel, omitted_dists
+            ),
+            distributions=tuple(sorted({check.flavor.capitalize() for check in package_checks})),
+            spack=recipes,
+            containers=container_notes(container_checks),
         )
         publication_notes = self._publication_notes(
             rows=publication_rows,
             since=publication_since,
         )
-        if publication_notes:
-            package_notes = f"{package_notes}\n\n{publication_notes}"
         generated_notes_preview = self._generated_notes_preview(
             repo_slug=repo_slug,
             tag=tag,
@@ -157,10 +192,12 @@ class ReleaseService:
             channel=channel,
             head_sha=head_sha,
             prerelease=prerelease,
-            package_notes=package_notes,
+            package_notes=installation.render(),
+            installation=installation,
+            publication_notes=publication_notes,
             generated_notes_preview=generated_notes_preview,
-            package_checks=tuple(package_checks),
-            container_checks=tuple(container_checks),
+            package_checks=package_checks,
+            container_checks=container_checks,
             dry_run=dry_run,
         )
 
@@ -176,6 +213,12 @@ class ReleaseService:
         publication_rows: int | None = None,
         publication_since: str | None = None,
     ) -> ReleasePlan:
+        """Verify any tap assets and preview or publish the same release Markdown.
+
+        With `dry_run=True`, no tags, uploads or metadata writes occur. A tap
+        requires a stable upstream version and a source pair matching the Git tree.
+        A verification failure stops the release before any publication.
+        """
         plan = self.prepare_release(
             requested_version,
             dry_run=dry_run,
@@ -205,17 +248,15 @@ class ReleaseService:
             except OSError as exc:
                 raise RuntimeError(f"Cannot read Homebrew files: {exc}") from exc
             assets = [str(archive), str(checksum)]
-            notes = (
-                f"### Standalone Feel++ core for Homebrew\n\n"
-                f"Download `{archive.name}` and `{checksum.name}` from the release assets.\n\n"
-                f"SHA-256 `{digest}`"
-            )
-            plan = replace(plan, package_notes=f"{plan.package_notes}\n\n{notes}")
+            recipe = homebrew_notes(plan.tag, archive.name, checksum.name, digest)
+            sections = plan.installation or InstallationNotes(packaging=plan.package_notes)
+            verified = replace(sections, homebrew=recipe)
+            plan = replace(plan, installation=verified, package_notes=verified.render())
         if dry_run:
             return plan
 
         notes_path = directory / "notes.md"
-        notes_path.write_text(self._render_release_notes(plan), encoding="utf-8")
+        notes_path.write_text(plan.release_notes, encoding="utf-8")
         release_head_sha = self._sync_release_metadata(plan, require_unchanged=bool(assets))
         if assets and release_head_sha != plan.head_sha:
             raise RuntimeError(
@@ -248,8 +289,7 @@ class ReleaseService:
 
     def _repo_slug(self) -> str:
         remote = self._git_capture(["remote", "get-url", "origin"]).strip()
-        if remote.endswith(".git"):
-            remote = remote[:-4]
+        remote = remote.removesuffix(".git")
         if remote.startswith("git@github.com:"):
             return remote.split(":", 1)[1]
         if remote.startswith("https://github.com/"):
@@ -413,12 +453,6 @@ class ReleaseService:
         body = str(payload.get("body", "")).strip()
         return body or GENERATED_NOTES_UNAVAILABLE
 
-    def _release_semver(self, requested_version: str) -> SemanticVersion:
-        try:
-            return SemanticVersion.parse(requested_version)
-        except ValueError:
-            return DebianPackageVersion.parse(requested_version).semver
-
     def _metadata_path_args(self) -> list[str]:
         return [str(path.relative_to(self.repo_root)) for path in self.repository.metadata_paths()]
 
@@ -430,7 +464,11 @@ class ReleaseService:
         return bool(status)
 
     def _sync_release_metadata(self, plan: ReleasePlan, *, require_unchanged: bool = False) -> str:
-        release_version = self._release_semver(plan.requested_version)
+        """Sync citations with the upstream version selected during release planning."""
+        if plan.release_kind == "packaging":
+            release_version = DebianPackageVersion.parse(plan.requested_version).semver
+        else:
+            release_version = SemanticVersion.parse(plan.requested_version)
         self.repository.sync_metadata(
             version=release_version,
             contributors=self._release_contributors(plan),
@@ -491,12 +529,6 @@ class ReleaseService:
 
         resolved_login = str(payload.get("login") or login).strip() or login
         return GitHubContributor(login=resolved_login, name=name.strip())
-
-    def _render_release_notes(self, plan: ReleasePlan) -> str:
-        sections = [plan.package_notes.strip()]
-        if plan.generated_notes_preview and plan.generated_notes_preview != GENERATED_NOTES_UNAVAILABLE:
-            sections.append(plan.generated_notes_preview.strip())
-        return "\n\n".join(section for section in sections if section)
 
     def _ensure_github_checks_green(self, repo_slug: str, sha: str) -> None:
         status_output = run_capture(
@@ -567,14 +599,28 @@ class ReleaseService:
             )
         return checks
 
-    def _ensure_package_available(self, check: PackageAvailabilityCheck) -> None:
-        index_text = self._fetch_package_index(check.url)
-        package_marker = f"Package: {check.package_name}\n"
-        version_marker = f"Version: {check.expected_version}\n"
-        if package_marker not in index_text or version_marker not in index_text:
-            raise RuntimeError(
-                f"Package {check.package_name} version {check.expected_version} was not found at {check.url}"
-            )
+    def _verified_packages(
+        self, checks: list[PackageAvailabilityCheck]
+    ) -> tuple[PackageAvailabilityCheck, ...]:
+        """Check each version in its own APT stanza and include matching C++ headers."""
+        indexes: dict[str, set[tuple[str, str]]] = {}
+        verified = []
+        for check in checks:
+            if check.url not in indexes:
+                indexes[check.url] = _apt_versions(self._fetch_package_index(check.url))
+            available = indexes[check.url]
+            if (check.package_name, check.expected_version) not in available:
+                raise RuntimeError(
+                    f"Package {check.package_name} version {check.expected_version} "
+                    f"was not found at {check.url}"
+                )
+            verified.append(check)
+            if (
+                check.component == "feelpp"
+                and ("libfeelpp-dev", check.expected_version) in available
+            ):
+                verified.append(replace(check, package_name="libfeelpp-dev"))
+        return tuple(verified)
 
     def _fetch_package_index(self, base_url: str) -> str:
         candidates = (
@@ -677,7 +723,8 @@ class ReleaseService:
             }
         return metadata_by_dist
 
-    def _ensure_container_available(self, check: ContainerAvailabilityCheck) -> None:
+    def _ensure_container_available(self, check: ContainerAvailabilityCheck) -> str:
+        """Return the first successfully inspected tag, including legacy SIF spellings."""
         for candidate_ref in check.candidate_refs:
             command = ["docker", "manifest", "inspect", candidate_ref]
             completed = subprocess.run(
@@ -688,110 +735,11 @@ class ReleaseService:
                 stderr=subprocess.DEVNULL,
             )
             if completed.returncode == 0:
-                return
+                return candidate_ref
         raise RuntimeError(
             f"{check.artifact_type.capitalize()} artifact is not available: "
             f"{', '.join(check.candidate_refs)}"
         )
-
-    def _package_notes(
-        self,
-        *,
-        package_versions_by_dist: dict[str, DebianPackageVersion],
-        package_checks: list[PackageAvailabilityCheck],
-        channel: str,
-        omitted_dists: list[str],
-        spack_checks: list[ContainerAvailabilityCheck],
-    ) -> str:
-        package_names_by_dist: dict[str, list[str]] = {}
-        for check in package_checks:
-            package_names_by_dist.setdefault(check.dist, []).append(check.package_name)
-        target_metadata = self._packaging_target_metadata()
-
-        lines = [
-            "## Packages",
-            "",
-        ]
-        if package_versions_by_dist:
-            released_labels = []
-            for dist in sorted(package_versions_by_dist):
-                metadata = target_metadata.get(dist, {})
-                flavor = metadata.get("flavor") or detect_flavor(dist)
-                distro_version = metadata.get("version")
-                if distro_version:
-                    released_labels.append(f"{dist} ({flavor} {distro_version})")
-                else:
-                    released_labels.append(f"{dist} ({flavor})")
-            released = ", ".join(released_labels)
-            lines.append(f"- APT packages available for: `{released}`")
-            lines.append(f"- Docker images available for: `{released}`")
-            lines.append(f"- Apptainer images available for: `{released}`")
-        if omitted_dists:
-            lines.append(f"- Omitted distros in this release: `{', '.join(omitted_dists)}`")
-        for dist, version in sorted(package_versions_by_dist.items()):
-            metadata = target_metadata.get(dist, {})
-            flavor = metadata.get("flavor") or detect_flavor(dist)
-            distro_version = metadata.get("version")
-            normalized = normalize_package_version_tag(str(version))
-            repo_url = f"http://apt.feelpp.org/{flavor}/{dist}"
-            package_names = sorted(set(package_names_by_dist.get(dist, [])))
-            target_label = f"{flavor}/{dist}"
-            if distro_version:
-                target_label = f"{target_label} ({distro_version})"
-            lines.extend(
-                [
-                    "",
-                    f"### {target_label}",
-                    "",
-                    f"- APT package version: `{version}`",
-                    f"- APT channel: `{channel}`",
-                    f"- APT repository: `{repo_url}`",
-                    "",
-                    "Install with APT:",
-                    "",
-                    "```bash",
-                    "sudo install -d -m 0755 /etc/apt/keyrings",
-                    f"curl -fsSL http://apt.feelpp.org/apt.gpg | sudo gpg --dearmor -o /etc/apt/keyrings/feelpp.gpg",
-                    (
-                        f"echo 'deb [signed-by=/etc/apt/keyrings/feelpp.gpg] {repo_url} {dist} {channel}' "
-                        "| sudo tee /etc/apt/sources.list.d/feelpp.list >/dev/null"
-                    ),
-                    "sudo apt update",
-                    f"sudo apt install {' '.join(package_names)}",
-                    "```",
-                    "",
-                    "Docker image:",
-                    "",
-                    "```bash",
-                    f"docker pull {OCI_REGISTRY}/{OCI_REPOSITORY}:{dist}-{normalized}",
-                    "```",
-                    "",
-                    "Apptainer image:",
-                    "",
-                    "```bash",
-                    f"apptainer pull oras://{OCI_REGISTRY}/{OCI_REPOSITORY}:{dist}-{normalized}-sif",
-                    "```",
-                ]
-            )
-        if spack_checks:
-            lines.extend(["", "## Spack containers"])
-            for check in spack_checks:
-                image_ref = check.candidate_refs[0]
-                lines.extend(
-                    [
-                        "",
-                        f"### {check.dist}",
-                        "",
-                        "Docker image (full Feel++ build):",
-                        "",
-                        "```bash",
-                        f"docker pull {image_ref}",
-                        "```",
-                        "",
-                        "This is a rolling image tag for the selected branch.",
-                    ]
-                )
-        return "\n".join(lines)
 
     def _publication_notes(
         self,

@@ -1,12 +1,17 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
 from __future__ import annotations
 
-from unittest import mock
 import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 
-from feelpp.ops.version.cli import build_parser as build_version_parser, main as version_main
+from feelpp.ops.version.cli import build_parser as build_version_parser
+from feelpp.ops.version.cli import main as version_main
 from feelpp.ops.version.publications import HalPublication, HalPublicationService
 
 from ops.tests.version.support import VersionRepoMixin
@@ -117,8 +122,7 @@ class PublicationsTests(VersionRepoMixin, unittest.TestCase):
                 previous_tag = "v0.111.0-preview.12"
                 prerelease = True
                 dry_run = True
-                package_notes = "## Packages"
-                generated_notes_preview = "## What's Changed"
+                release_notes = "## Packaging\n\n## What's Changed"
 
             with mock.patch("feelpp.ops.version.cli.ReleaseService") as service_cls:
                 service_cls.return_value.execute_release.return_value = FakePlan()
