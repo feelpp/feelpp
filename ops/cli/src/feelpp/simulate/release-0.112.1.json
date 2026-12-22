@@ -1,0 +1,50 @@
+{
+  "release": "v0.112.1",
+  "source": "https://github.com/feelpp/feelpp/releases/tag/v0.112.1",
+  "commit": "748ec5d5b4c4d20217c50238d4410c7f3337b080",
+  "registry": "ghcr.io/feelpp/feelpp",
+  "platform": "linux/amd64",
+  "profiles": {
+    "noble": {
+      "target": "ubuntu:noble",
+      "version": "24.04",
+      "commit": "748ec5d5b4c4d20217c50238d4410c7f3337b080",
+      "docker": "noble-v0.112.1",
+      "digest": "sha256:a30bc25a7179134760e4ac73d23b708385372a36d710af119476e904f752db6f",
+      "bytes": 2800685081,
+      "scope": "distribution",
+      "apt": "http://apt.feelpp.org/ubuntu/noble",
+      "package": "0.112.1-1",
+      "sif": "feelpp-noble-v0.112.1.sif",
+      "sif_tag": "noble-v0.112.1-sif",
+      "sif_sha256": "d61d1e22d24a293927c7b7d254d5c0339d9f2de4fde0eb977f46c9235695856e",
+      "sif_bytes": 2814115840
+    }
+  },
+  "examples": {
+    "electric quarter-turn": {
+      "profiles": [
+        "noble"
+      ],
+      "program": "feelpp_toolbox_electric",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/electric/cases/quarter-turn/2d.cfg",
+      "directory": "toolboxes/electric/quarter-turn/2d",
+      "packages": [
+        "feelpp-toolboxes-electric",
+        "feelpp-toolboxes-data"
+      ]
+    },
+    "thermoelectric test": {
+      "profiles": [
+        "noble"
+      ],
+      "program": "feelpp_toolbox_thermoelectric",
+      "config": "/usr/share/feelpp/data/testcases/toolboxes/thermoelectric/cases/test/test-thermoelectric.cfg",
+      "directory": "toolboxes/thermoelectric/test",
+      "packages": [
+        "feelpp-toolboxes-thermoelectric",
+        "feelpp-toolboxes-data"
+      ]
+    }
+  }
+}

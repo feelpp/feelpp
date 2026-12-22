@@ -189,6 +189,40 @@ fpp run solid sheet-sharp --inputs ./inputs --dry-run
 The two T9 commands select different geometries and write to separate
 directories. Use `--verbose` to see the solver options during a run.
 
+## Choose the solver release
+
+The selection applies to one command. With no option the launcher keeps the
+0.112.0 catalog. Pass `--release 0.112.1` or `--release v0.112.1` to use the
+Noble profile for the electric and thermoelectric conductors. The option
+works before or after `list`, `catalog`, `info`, `scan` and `run`.
+
+```bash
+fpp --release 0.112.1 info
+fpp catalog --release 0.112.1
+fpp --release 0.112.1 list thermoelectric --online
+fpp --release 0.112.1 run thermoelectric quarterturn-constant --runtime apptainer --dry-run
+fpp --release 0.112.0 list fluid --online
+```
+
+The [0.112.1 study catalog](https://feelpp.github.io/toolbox/toolboxes/latest/_attachments/fpp/v0.112.1/catalog.json)
+adds the cooled sector and HL-31 windings. The launcher includes two
+packaged commands for this release, `electric quarter-turn` and
+`thermoelectric test`. Other toolboxes remain available through 0.112.0.
+The profile sets the native package version, Docker digest and Apptainer
+checksum. An explicit release requires matching packages for native runs.
+Omit `--release` to opt into a separately loaded module with
+`--runtime native` after checking its version.
+
+For an offline preview from a Toolbox checkout, use the matching directory.
+
+```bash
+catalog=toolboxes/modules/ROOT/attachments/fpp/v0.112.1/catalog.json
+fpp --release 0.112.1 run electric hl-31-h1 --catalog "$catalog" --runtime docker --dry-run
+```
+
+An external catalog with a different solver version is rejected. Keep the
+selected release and local catalog path with the recorded command.
+
 ## Run a study from the Toolbox manual
 
 Use the installed `fpp` command for both packaged examples and reviewed studies.
@@ -321,7 +355,9 @@ published package versions, the OCI manifest digests and the SIF layer digests.
 Copy the global CFG `directory` into each example and run the catalog test.
 Keep post-release images tied to their own commits.
 
-The online scan uses the solver commit in `release.json` and the
+Register each bundled JSON file in `RELEASES` and the wheel package data.
+Keep `release.json` as the default until its replacement has equivalent
+coverage. The online scan uses the solver commit in the selected file and the
 [manual snapshot](https://github.com/feelpp/toolbox/commit/d63ee06fe24ce720903b77b01998411afc43d284)
 in `_discovery.py`. Check the scan against local checkouts of both commits
 when updating either pin. Only enable an example for a profile after
