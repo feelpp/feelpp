@@ -34,13 +34,17 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def test_catalog_and_examples(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("release", list(cli.RELEASES))
+def test_catalog_and_examples(release: str, capsys: pytest.CaptureFixture[str]) -> None:
     """Tie the exported snapshot to the image matrix and the real global CFG directory."""
-    assert cli.main(["catalog"]) == 0
+    assert cli.main(["catalog", "--release", release]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data == cli.catalog()
-    assert cli.main(["list"]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"fpp run {key}" for key in data["examples"]]
+    assert data == cli.catalog(release)
+    assert data["release"] == f"v{release}"
+    assert cli.main(["--release", release, "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"fpp --release {release} run {key}" for key in data["examples"]
+    ]
     repo = Path(__file__).resolve().parents[2]
     plan = json.loads((repo / ".github/plan-ci.json").read_text())
     targets = plan["profiles"]["images"]["catalog"]
@@ -68,6 +72,33 @@ def test_catalog_and_examples(capsys: pytest.CaptureFixture[str]) -> None:
         model = cfg.relative_to(repo / "toolboxes").parts[0]
         assert case["program"] == f"feelpp_toolbox_{model}"
         assert case["packages"] == [f"feelpp-toolboxes-{model}", "feelpp-toolboxes-data"]
+
+
+def test_explicit_release_is_local_to_one_command(
+    isolated: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep the original default and reject attempts to load arbitrary release metadata."""
+    monkeypatch.setattr(cli, "_module_paths", lambda _: pytest.fail("unverified module"))
+    assert cli.main(["--release=v0.112.1", "info"]) == 0
+    assert "Feel++ v0.112.1" in capsys.readouterr().out
+    args = ["run", "electric", "quarter-turn", "--release", "0.112.1", "--dry-run"]
+    with pytest.raises(SystemExit, match="2"):
+        cli.main([*args, "--runtime", "native"])
+    with pytest.raises(SystemExit, match="2"):
+        cli.main([*args, "--profile", "trixie"])
+    assert cli.main(["catalog"]) == 0
+    assert json.loads(capsys.readouterr().out) == cli.catalog("0.112.0")
+    assert cli.main(["list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"fpp run {key}" for key in cli.catalog()["examples"]
+    ]
+    for bad in ("0.112.2", "../release.json", "https://example.org/manifest.json"):
+        with pytest.raises(SystemExit, match="2"):
+            cli.main(["catalog", "--release", bad])
+        with pytest.raises(ValueError, match="Unknown Feel"):
+            cli.catalog(bad)
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["--release", "0.112.0", "catalog", "--release", "0.112.1"])
 
 
 @pytest.mark.parametrize("key", list(cli.catalog()["examples"]))

@@ -52,6 +52,47 @@ def study(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+@pytest.mark.parametrize(
+    ("runtime", "pin"),
+    [
+        ("native", "feelpp-toolboxes-electric=0.112.1-1"),
+        ("docker", "sha256:a30bc25a7179134760e4ac73d23b708385372a36d710af119476e904f752db6f"),
+        ("apptainer", "noble-v0.112.1-sif"),
+    ],
+)
+def test_release_specific_study(
+    study: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    runtime: str,
+    pin: str,
+) -> None:
+    """Select the study URL, solver and image together, with no release fallback."""
+    monkeypatch.setattr(cli, "_native_ready", lambda *_: False)
+    data = json.loads(study.read_text())
+    data["release"] = "v0.112.1"
+    data["examples"]["electric winding"] = data["examples"].pop(KEY)
+    study.write_text(json.dumps(data))
+    (study.parent / "electric").mkdir()
+    (study.parent / "fluid/stokes-layer").rename(study.parent / "electric/winding")
+    url = f"{_external.API}/v0.112.1/catalog.json"
+    args = ["run", "electric", "winding", "--runtime", runtime, "--dry-run"]
+    with patch.object(_external, "download", return_value=study.read_bytes()) as fetch:
+        assert cli.main(["electric", "list", "--release", "v0.112.1", "--online"]) == 0
+        assert "fpp --release 0.112.1 run electric winding" in capsys.readouterr().out.splitlines()
+        assert cli.main(["--release", "0.112.1", *args]) == 0
+        output = capsys.readouterr().out
+        assert pin in output and "feelpp_toolbox_electric" in output
+        assert [call.args[0] for call in fetch.call_args_list] == [url, url]
+    with patch.object(_external, "download", side_effect=AssertionError):
+        local = [*args, "--catalog", str(study)]
+        assert cli.main([*local, "--release", "0.112.1"]) == 0
+        with pytest.raises(SystemExit, match="2"):
+            cli.main(local)
+        assert "Expected a Toolbox v1 catalog for v0.112.0" in capsys.readouterr().err
+    assert not (study.parent / "feelppdb").exists()
+
+
 def test_offline_list_and_run(study: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Stage only checked inputs under the configured directory before launching."""
     with (

@@ -35,7 +35,7 @@ fpp = "feelpp.simulate.cli:main"
 include-package-data = false
 
 [tool.setuptools.package-data]
-"feelpp.simulate" = ["release.json"]
+"feelpp.simulate" = ["release.json", "release-0.112.1.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -25,10 +25,17 @@ from typing import Any
 from . import _discovery, _external, _index, _inputs, _slurm
 
 Record = dict[str, Any]
+DEFAULT_RELEASE = "0.112.0"
+RELEASES = {DEFAULT_RELEASE: "release.json", "0.112.1": "release-0.112.1.json"}
 
 
-def catalog() -> Record:
+def catalog(release: str = DEFAULT_RELEASE) -> Record:
     """Load an independent copy of the bundled release catalog.
+
+    Parameters
+    ----------
+    release
+        A bundled solver version with an optional leading v.
 
     Returns
     -------
@@ -37,7 +44,14 @@ def catalog() -> Record:
         keyed by toolbox and case. Each example includes its CFG directory.
 
     """
-    return json.loads(files("feelpp.simulate").joinpath("release.json").read_text(encoding="utf-8"))
+    version = release.removeprefix("v")
+    if version not in RELEASES:
+        raise ValueError(f"Unknown Feel++ release {release!r}. Choose from {', '.join(RELEASES)}.")
+    manifest = files("feelpp.simulate").joinpath(RELEASES[version])
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if data["release"] != f"v{version}":
+        raise ValueError(f"Expected bundled metadata for Feel++ {version}.")
+    return data
 
 
 def _probe(argv: list[str]) -> str:
@@ -411,7 +425,7 @@ def _container_status(data: Record, profiles: list[str]) -> tuple[str, str]:
     return docker, apptainer
 
 
-def _info(data: Record) -> None:
+def _info(data: Record, *, pinned: bool = False) -> None:
     """Report local tools and usable case data without starting a solver or a job."""
     host = _host_profile()
     containers: dict[tuple[str, ...], tuple[str, str]] = {}
@@ -422,11 +436,13 @@ def _info(data: Record) -> None:
             print("  Inputs      verified on launch from Girder or --inputs DIR")
         if host in example["profiles"] and _native_ready(data["profiles"][host], example):
             native = f"ready ({host} packages)"
-        elif paths := _module_paths(example):
+        elif not pinned and (paths := _module_paths(example)):
             files = "solver" if "input_archive" in example else "solver and CFG"
             native = f"{paths[0]} ({files} found, check version, use --runtime native)"
         elif shutil.which(example["program"]):
             native = "solver found, check the package version and case data"
+            if pinned:
+                native += " (release selection requires matching system packages)"
         else:
             native = "solver not found"
         print(f"  Native      {native}")
@@ -472,7 +488,8 @@ def run(data: Record, args: argparse.Namespace) -> int:
     request = _slurm.Request.from_args(args)
     # A user-loaded module can have a different prefix and an unverified version.
     # Require explicit native selection before choosing it over a pinned release.
-    paths = _module_paths(example) if args.runtime == "native" and not args.profile else None
+    use_module = args.runtime == "native" and not args.profile and not args.release
+    paths = _module_paths(example) if use_module else None
     if paths:
         engine, name, ready = "native", "module", True
         example = {**example, "program": str(paths[0]), "config": str(paths[1])}
@@ -526,6 +543,11 @@ def run(data: Record, args: argparse.Namespace) -> int:
     return _execute(launch, verbose=args.verbose, check=False).returncode
 
 
+def _invocation(args: argparse.Namespace) -> str:
+    """Keep the solver selection when a user copies a list or scan result."""
+    return f"fpp --release {args.release}" if args.release else "fpp"
+
+
 def _list_examples(data: Record, args: argparse.Namespace) -> None:
     saved = _index.saved(args.toolbox) if args.all else []
     examples = data["examples"]
@@ -533,7 +555,7 @@ def _list_examples(data: Record, args: argparse.Namespace) -> None:
         examples = examples | _external.load(data, args.catalog)
     keys = [key for key in examples if not args.toolbox or key.split()[0] == args.toolbox]
     for key in keys:
-        print("fpp run " + key)
+        print(f"{_invocation(args)} run {key}")
     if not keys:
         print(f"No commands for {args.toolbox} in the selected catalogs.")
     for case in saved:
@@ -552,14 +574,17 @@ def _scan(data: Record, args: argparse.Namespace) -> None:
     if args.add is not None:
         added = _index.add(cases, args.add)
         snapshots[added.origin, added.key] = added.fingerprint
-        print(f"Saved {added.key}. See 'fpp list {args.toolbox} --all'.", file=sys.stderr)
+        print(
+            f"Saved {added.key}. See '{_invocation(args)} list {args.toolbox} --all'.",
+            file=sys.stderr,
+        )
 
     # A matching path does not prove that the local inputs match the installed case.
     commands_by_path: dict[tuple[str, str], list[str]] = {}
     for key, example in data["examples"].items():
         repo = "toolbox" if "input_archive" in example else "feelpp"
         cfg = example["config"].removeprefix("/usr/share/feelpp/data/testcases/")
-        commands_by_path.setdefault((repo, cfg), []).append("fpp run " + key)
+        commands_by_path.setdefault((repo, cfg), []).append(f"{_invocation(args)} run {key}")
     rows = []
     for case in cases:
         matches = commands_by_path.get((case.repo, case.cfg), [])
@@ -604,8 +629,27 @@ def main(argv: list[str] | None = None) -> int:
         Argument errors and launch failures exit with status two.
 
     """
-    data = catalog()
-    parser = argparse.ArgumentParser(prog="fpp", description="Run examples supplied with Feel++.")
+    # Resolve the release before building the list of available runtime profiles.
+    # Accept the option on either side of the command, including toolbox aliases.
+    parser = argparse.ArgumentParser(
+        prog="fpp",
+        description="Run examples supplied with Feel++.",
+        add_help=False,
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--release",
+        action="append",
+        type=lambda s: s.removeprefix("v"),
+        choices=RELEASES,
+        help=f"select a bundled Feel++ version (default: {DEFAULT_RELEASE})",
+    )
+    selection, argv = parser.parse_known_args(argv)
+    if selection.release and len(selection.release) > 1:
+        parser.error("Choose a single --release for this command.")
+    release = selection.release[0] if selection.release else None
+    data = catalog(release) if release else catalog()
+    parser.add_argument("-h", "--help", action="help", help="show this help message and exit")
     commands_parser = parser.add_subparsers(dest="action", required=True)
     models = ", ".join(_discovery.TOOLBOXES)
     listing = commands_parser.add_parser("list", help="list packaged commands by toolbox")
@@ -639,7 +683,11 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--json", action="store_true", help="print paths, origins and input hashes")
     commands_parser.add_parser("info", help="check local runtimes, case data and Slurm clients")
     commands_parser.add_parser("catalog", help="print the release catalog as JSON")
-    launch = commands_parser.add_parser("run", help="run a case, e.g. 'fpp run solid cantilever'")
+    launch = commands_parser.add_parser(
+        "run",
+        help="run a case, e.g. 'fpp run solid cantilever'",
+        epilog="Use 'fpp --release VERSION run ...' to select a solver. See 'fpp --help'.",
+    )
     launch.add_argument("toolbox")
     launch.add_argument("case")
     launch.add_argument(
@@ -671,12 +719,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     launch.add_argument("--profile", choices=data["profiles"], help="choose the distribution")
     _slurm.add_options(launch)
-    argv = sys.argv[1:] if argv is None else argv
     if len(argv) >= 2 and argv[0] in _discovery.TOOLBOXES and argv[1] in ("scan", "list"):
         argv = [argv[1], argv[0], *argv[2:]]
     args = parser.parse_args(argv)
+    args.release = release
     if args.action == "info":
-        _info(data)
+        _info(data, pinned=bool(release))
         return 0
     if args.action == "catalog":
         print(json.dumps(data, indent=2))

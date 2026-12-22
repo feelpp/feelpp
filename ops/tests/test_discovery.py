@@ -39,6 +39,17 @@ def _write(path: Path, content: str = "directory=sample\n") -> Path:
     return path
 
 
+def test_scan_retains_solver_release(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A copied command must resolve to the release used for discovery."""
+    _write(root / "solver/toolboxes/electric/cases/quarter-turn/2d.cfg")
+    args = ["electric", "scan", "--feelpp", "solver", "--json"]
+    with patch.object(cli._discovery, "scan", wraps=cli._discovery.scan) as scan:
+        assert cli.main(["--release", "0.112.1", *args]) == 0
+        assert scan.call_args.kwargs["commit"] == "748ec5d5b4c4d20217c50238d4410c7f3337b080"
+    (row,) = json.loads(capsys.readouterr().out)
+    assert row["commands"] == ["fpp --release 0.112.1 run electric quarter-turn"]
+
+
 def test_list_and_scan_are_read_only(root: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Keep runnable commands separate from candidates, diagnostics and archive copies."""
     _write(root / "solver" / BEAM)
