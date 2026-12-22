@@ -27,7 +27,7 @@ gh workflow run pkg-feelpp-cli.yml --repo feelpp/feelpp --ref develop
 
 The build produces one source archive and one universal wheel. Both go
 through strict Twine checks. The installation jobs use the same artifact
-ID and check each file in its own clean environment on Python 3.10, 3.12
+ID and check each file in its own clean environment on Python 3.11, 3.12
 and 3.15. They run the installed command outside the checkout, compare
 the default and explicit catalogs and preview two runs without a solver.
 

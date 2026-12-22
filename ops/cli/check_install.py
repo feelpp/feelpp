@@ -17,6 +17,8 @@ from pathlib import Path
 def main(version: str) -> None:
     """Check the console entry point, package metadata and both solver profiles."""
     package = distribution("feelpp-cli")
+    if package.metadata.get("Requires-Python") != ">=3.11":
+        raise SystemExit("The installed launcher must declare Python 3.11 or later")
     if package.version != version or package.requires:
         raise SystemExit(
             f"Unexpected feelpp-cli version or dependencies: {package.version}, {package.requires}"

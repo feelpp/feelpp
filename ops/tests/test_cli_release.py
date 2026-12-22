@@ -21,6 +21,12 @@ JOBS = CONFIG["jobs"]
 NEEDS_JQ = pytest.mark.skipif(shutil.which("jq") is None, reason="Workflow checks require jq")
 
 
+def test_installation_matrix_includes_minimum_python() -> None:
+    """Keep the oldest tested installation aligned with the launcher requirement."""
+    versions = JOBS["install"]["strategy"]["matrix"]["python"]
+    assert versions == ["3.11", "3.12", "3.15"]
+
+
 def test_only_manual_release_from_develop_can_publish() -> None:
     """Normal CI and solver releases must never request PyPI credentials."""
     events = CONFIG["on"]
