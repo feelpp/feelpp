@@ -7,7 +7,7 @@ name = "feelpp-cli"
 version = "0.1.0"
 description = "Run Feel++ examples with native packages, Docker, Apptainer or Slurm"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = []
 authors = [
     { name = "Christophe Prud'homme", email = "christophe.prudhomme@feelpp.org" },

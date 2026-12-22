@@ -7,7 +7,7 @@ independent versions. Run `fpp list` to see the examples for Feel++ 0.112.0.
 
 ## Install the launcher
 
-On Linux x86-64, use Python 3.10 or later. From the root of this Feel++
+On Linux x86-64, use Python 3.11 or later. From the root of this Feel++
 checkout, install the launcher once with [uv](https://docs.astral.sh/uv/getting-started/installation/).
 If `uv tool list` shows an older `feelpp-ops` providing `fpp`, first run
 `uv tool uninstall feelpp-ops`. To keep the maintenance commands, reinstall
@@ -348,6 +348,10 @@ Automatic selection under Slurm considers packaged native builds and Apptainer.
 Docker is available for local runs only.
 
 ## Maintain the simulation catalog
+
+For packaging and publication, see the
+[launcher release guide](https://github.com/feelpp/feelpp/blob/develop/ops/cli/RELEASING.md).
+The launcher version is independent of the solver catalogs below.
 
 `fpp catalog` exports the JSON file shipped in `feelpp.simulate` for the manuals.
 For a new release, check the selected targets in `.github/plan-ci.json`, the
