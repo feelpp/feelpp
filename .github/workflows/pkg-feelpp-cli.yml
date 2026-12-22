@@ -1,0 +1,176 @@
+# SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+# SPDX-FileCopyrightText: 2026 University of Strasbourg
+# SPDX-License-Identifier: LGPL-3.0-or-later
+
+name: Package feelpp-cli
+
+on:
+  pull_request:
+    paths:
+      - 'ops/cli/**'
+      - 'ops/tests/test_cli_release.py'
+      - '.github/workflows/pkg-feelpp-cli.yml'
+  push:
+    branches: [develop]
+    paths:
+      - 'ops/cli/**'
+      - 'ops/tests/test_cli_release.py'
+      - '.github/workflows/pkg-feelpp-cli.yml'
+  workflow_dispatch:
+    inputs:
+      publish_version:
+        description: 'Exact feelpp-cli version for PyPI. Leave blank to test only.'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      wheel: ${{ steps.package.outputs.wheel }}
+      sdist: ${{ steps.package.outputs.sdist }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.12'
+          enable-cache: false
+      - name: Check publication request
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REPOSITORY" = feelpp/feelpp
+          test "$GITHUB_REF" = refs/heads/develop
+          # Refuse to create an unprotected environment on first use.
+          gh api "repos/$GITHUB_REPOSITORY/environments/pypi-feelpp-cli" |
+            jq -e 'any(.protection_rules[];
+              .type == "required_reviewers" and (.reviewers | length) > 0)'
+      - name: Build and verify the launcher distributions
+        id: package
+        env:
+          REQUESTED: ${{ inputs.publish_version }}
+        run: |
+          uv lock --check --project ops/cli
+          version=$(uv run --no-project python -I -c \
+            'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])' \
+            < ops/cli/pyproject.toml)
+          if [[ -n "$REQUESTED" && "$REQUESTED" != "$version" ]]; then
+            echo "::error::Requested version differs from the launcher version $version"
+            exit 1
+          fi
+          uv build ops/cli --out-dir "$GITHUB_WORKSPACE/dist"
+          cd dist
+          wheel="feelpp_cli-$version-py3-none-any.whl"
+          sdist="feelpp_cli-$version.tar.gz"
+          files=(*)
+          test "${#files[@]}" -eq 2
+          uvx --from twine==7.0.0 twine check --strict "$wheel" "$sdist"
+          sha256sum "$wheel" "$sdist" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "wheel=$(sha256sum "$wheel" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sdist=$(sha256sum "$sdist" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: feelpp-cli-${{ github.run_attempt }}
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.12', '3.15']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+          digest-mismatch: error
+      - name: Test each installed fpp outside the checkout
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd "$RUNNER_TEMP"
+          for file in "$GITHUB_WORKSPACE/dist/feelpp_cli-$VERSION"{-py3-none-any.whl,.tar.gz}; do
+            env_dir=$(mktemp -d "$RUNNER_TEMP/launcher.XXXXXXXX")
+            uv venv "$env_dir"
+            uv pip install --python "$env_dir/bin/python" --no-deps "$file"
+            uv pip check --python "$env_dir/bin/python"
+            "$env_dir/bin/python" -I "$GITHUB_WORKSPACE/ops/cli/check_install.py" "$VERSION"
+          done
+
+  publish:
+    needs: [build, install]
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'feelpp/feelpp' &&
+      github.ref == 'refs/heads/develop' &&
+      inputs.publish_version != '' &&
+      inputs.publish_version == needs.build.outputs.version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: pypi-feelpp-cli
+    environment: pypi-feelpp-cli
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
+          path: dist
+          digest-mismatch: error
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  verify:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Match PyPI filenames and hashes to the tested files
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          WHEEL: ${{ needs.build.outputs.wheel }}
+          SDIST: ${{ needs.build.outputs.sdist }}
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors \
+            "https://pypi.org/pypi/feelpp-cli/$VERSION/json" |
+            jq -e '
+              .info.name == "feelpp-cli" and .info.version == env.VERSION and
+              (.urls | length) == 2 and all(.urls[]; .yanked == false) and
+              (INDEX(.urls[]; .filename) |
+                .["feelpp_cli-\(env.VERSION)-py3-none-any.whl"].digests.sha256 == env.WHEEL and
+                .["feelpp_cli-\(env.VERSION).tar.gz"].digests.sha256 == env.SDIST)'

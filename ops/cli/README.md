@@ -349,6 +349,10 @@ Docker is available for local runs only.
 
 ## Maintain the simulation catalog
 
+For packaging and publication, see the
+[launcher release guide](https://github.com/feelpp/feelpp/blob/develop/ops/cli/RELEASING.md).
+The launcher version is independent of the solver catalogs below.
+
 `fpp catalog` exports the JSON file shipped in `feelpp.simulate` for the manuals.
 For a new release, check the selected targets in `.github/plan-ci.json`, the
 published package versions, the OCI manifest digests and the SIF layer digests.
