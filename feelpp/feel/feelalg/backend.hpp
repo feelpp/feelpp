@@ -1379,6 +1379,11 @@ public:
         M_nearNullSpace = nearNullSpace;
     }
 
+    /** @brief Currently attached exact kernel basis, if present. */
+    std::shared_ptr<NullSpace<value_type>> const& attachedNullSpace() const noexcept { return M_nullSpace; }
+    /** @brief Currently attached near-kernel basis, if present. */
+    std::shared_ptr<NullSpace<value_type>> const& attachedNearNullSpace() const noexcept { return M_nearNullSpace; }
+
     /**
      * register a backend observer for the delete signal of backend
      */

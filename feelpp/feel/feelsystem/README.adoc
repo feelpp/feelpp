@@ -189,6 +189,61 @@ FE order for all four family/geometry combinations. The generated meshes
 retain the same 384 tetrahedra, with genuinely curved boundary elements
 at G2; quadratic EnSight Gold field export was also exercised.
 
+== Exact and approximate null spaces
+
+Declare the kernel of the assembled operator with `problem.nullSpace(...)`.
+For multigrid interpolation, use `problem.nearNullSpace(...)` to declare
+low-energy modes. For example, a scalar pure Neumann Poisson problem has
+the constant mode, whereas a constrained three-dimensional elastic body
+can use rigid translations and rotations as approximate modes.
+
+[source,cpp]
+----
+neumannProblem.nullSpace( cst( 1.0 ) );
+elasticProblem.nearNullSpace( oneX(), oneY(), oneZ(),
+                              vec( Py(), -Px(), cst( 0. ) ),
+                              vec( -Pz(), cst( 0. ), Px() ),
+                              vec( cst( 0. ), Pz(), -Py() ) );
+auto result = elasticProblem.solve( _solution = displacement );
+----
+
+The expression overloads interpolate and orthonormalize real-valued modes
+on the problem's function space. Both methods also accept shared pointers
+to an existing `NullSpace` basis built on the same distributed space.
+Declare a basis collectively; its vectors must remain unchanged while the
+descriptor or an assembled system uses them. The stationary linear,
+Newton, Picard and time-step solvers copy the basis to their backend for
+the duration of the solve. Exact modes also serve as approximate modes if
+no separate near-kernel is declared. A shared backend's previous basis is
+restored when the solve ends. Eigenproblem and product-space blocking
+strategies require their own modal semantics.
+
+== Quantities of interest
+
+Register problem-specific, named scalar measurements on a `Problem` descriptor
+and evaluate them on each accepted solution. A measurement receives the
+finite-element state. The callback may integrate or reduce over distributed
+mesh ranges, so every rank must evaluate the same registered quantities in
+the same order.
+
+[source,cpp]
+----
+problem.postprocess().addQuantity( "mean_temperature", "K", [&]( auto const& state )
+{
+    return integrate( _range = elements( mesh ), _expr = idv( state ) ).evaluate()( 0, 0 ) / volume;
+} );
+auto result = problem.solve( _solution = temperature );
+if ( result.converged )
+    for ( auto const& quantity : problem.postprocess().evaluate( temperature ) )
+        Feel::cout << quantity.name << " = " << quantity.value << " " << quantity.unit << '\n';
+----
+
+Measurements and their units are returned in registration order. The
+postprocessing registry is independent of variational assembly and file
+output. The three-dimensional finite-strain torsion quickstart uses it to
+record volume change, strain energy, prescribed-motion errors, axial
+motion and the discrete reaction moment at each load increment.
+
 [source,shell]
 ----
 cmake --build build/default --target testsuite-feelsystem -j

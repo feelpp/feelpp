@@ -16,6 +16,7 @@
 
 #include <feel/feelcore/environment.hpp>
 #include <feel/feeldiscr/pch.hpp>
+#include <feel/feeldiscr/pchv.hpp>
 #include <feel/feelfilters/creategmshmesh.hpp>
 #include <feel/feelfilters/domain.hpp>
 #include <feel/feelfilters/unitsquare.hpp>
@@ -35,6 +36,8 @@ makeOptions()
     options.add( Feel::backend_options( "nonlinear-reaction" ) )
            .add( Feel::backend_options( "nonlinear-affine" ) )
            .add( Feel::backend_options( "nonlinear-metadata" ) )
+           .add( Feel::backend_options( "nonlinear-dirichlet" ) )
+           .add( Feel::backend_options( "nullspace-neumann" ) )
            .add( Feel::backend_options( "picard-reaction" ) );
     return options;
 }
@@ -357,6 +360,130 @@ BOOST_AUTO_TEST_CASE( nonlinear_problem_uses_material_and_boundary_iteration )
     BOOST_CHECK_EQUAL( problem.residualTerms().size(), 2 );
     BOOST_CHECK_EQUAL( problem.jacobianTerms().size(), 2 );
     BOOST_CHECK_EQUAL( problem.rhsTerms().size(), 1 );
+}
+
+/** @test The complete constrained tangent includes nonzero component conditions,
+ * and the problem's near-kernel modes are scoped to its solve. */
+BOOST_AUTO_TEST_CASE( nonlinear_component_dirichlet_has_consistent_tangent )
+{
+    using namespace Feel;
+    using namespace Feel::vf;
+
+    auto mesh = unitSquare();
+    auto Vh = Pchv<2>( mesh );
+    auto uh = Vh->element( "u" );
+    auto u = trial( Vh );
+    auto v = test( Vh );
+    auto cells = elements( mesh );
+    auto boundary = boundaryfaces( mesh );
+    auto exact = expr<2,1>( "{1,2}" );
+    setConstantClosed( uh, 0.25 );
+    auto problem = nonlinearProblem( _space = Vh, _name = "nonlinear-dirichlet" )
+        .residual( [&]( auto const& state, auto& residual )
+        {
+            auto w = idv( state );
+            residual += integrate( _range = cells,
+                                    _expr = ( 1.0 + 0.1 * inner( w, w ) ) * inner( w, v ) -
+                                            1.5 * inner( exact, v ) );
+        } )
+        .jacobian( [&]( auto const& state, auto& jacobian )
+        {
+            auto w = idv( state );
+            jacobian += integrate( _range = cells,
+                                    _expr = ( 1.0 + 0.1 * inner( w, w ) ) * inner( u, v ) +
+                                            0.2 * inner( w, u ) * inner( w, v ) );
+        } )
+        .dirichlet( _range = boundary, _element = uh.comp( ComponentType::Y ),
+                    _expr = expr( "g:g" ), _value_on_diagonal = 4.0 )
+        .nearNullSpace( oneX(), oneY() );
+    BOOST_REQUIRE_EQUAL( problem.nearNullSpace()->size(), 2 );
+    problem.setParameterValues( { { "g", 2.0 } } );
+    auto system = problem.assemble();
+
+    auto backend = system.backend();
+    auto previousModes = toBackend( backend, nullspace_ptr( Vh, oneX() ) );
+    backend->attachNearNullSpace( previousModes );
+    auto state = backend->newVector( _test = Vh );
+    state->setConstant( 0.25 );
+    state->close();
+    auto direction = backend->newVector( _test = Vh );
+    direction->setConstant( 0.3 );
+    direction->close();
+    auto tangent = backend->newVector( _test = Vh );
+    system.assembleJacobian( state );
+    system.jacobianPtr()->multVector( direction, tangent );
+    constexpr double epsilon = 1e-6;
+    auto plus = vf::cloneVectorWithValues( state );
+    plus->add( epsilon, *direction );
+    plus->close();
+    system.assembleResidual( plus );
+    auto difference = vf::cloneVectorWithValues( system.residualPtr() );
+    auto minus = vf::cloneVectorWithValues( state );
+    minus->add( -epsilon, *direction );
+    minus->close();
+    system.assembleResidual( minus );
+    difference->add( -1.0, *system.residualPtr() );
+    difference->scale( 0.5 / epsilon );
+    difference->add( -1.0, *tangent );
+    difference->close();
+    BOOST_CHECK_SMALL( difference->l2Norm(), 1e-6 );
+
+    auto result = system.solve( _solution = uh, _maxit = 25, _rtolerance = 1e-12 );
+    BOOST_REQUIRE( result.converged );
+    BOOST_CHECK( backend->attachedNearNullSpace() == previousModes );
+    BOOST_CHECK_SMALL( normL2( _range = cells, _expr = idv( uh ) - exact ), 1e-8 );
+    problem.postprocess().addQuantity( "mean_y", "1", [&]( auto const& state )
+    {
+        auto y = state.comp( ComponentType::Y );
+        return integrate( _range = cells, _expr = idv( y ) ).evaluate()( 0, 0 );
+    } );
+    auto const quantities = problem.postprocess().evaluate( uh );
+    BOOST_REQUIRE_EQUAL( quantities.size(), 1 );
+    BOOST_CHECK_EQUAL( quantities[0].name, "mean_y" );
+    BOOST_CHECK_EQUAL( quantities[0].unit, "1" );
+    BOOST_CHECK_CLOSE( quantities[0].value, 2.0, 1e-6 );
+    BOOST_CHECK_THROW( problem.postprocess().addQuantity( "mean_y", "1", []( auto const& ){ return 0.; } ),
+                       std::invalid_argument );
+    // Reuse the assembled system with different inhomogeneous boundary data.
+    problem.setParameterValues( { { "g", 1.5 } } );
+    result = system.solve( _solution = uh, _maxit = 25, _rtolerance = 1e-12 );
+    BOOST_REQUIRE( result.converged );
+    auto transverse = uh.comp( ComponentType::Y );
+    BOOST_CHECK_SMALL( normL2( _range = boundary, _expr = idv( transverse ) - cst( 1.5 ) ), 1e-8 );
+    BOOST_CHECK( backend->attachedNearNullSpace() == previousModes );
+}
+
+/** @test The constant kernel of a pure Neumann Poisson problem is supplied
+ * through the descriptor. Verify the uniquely determined gradient and check
+ * that a named backend has no remaining problem-specific modes after solve. */
+BOOST_AUTO_TEST_CASE( problem_null_space_for_neumann_poisson )
+{
+    using namespace Feel;
+    using namespace Feel::vf;
+    auto mesh = unitSquare();
+    auto Vh = Pch<1>( mesh );
+    auto uh = Vh->element();
+    uh.zero();
+    uh.close();
+    auto u = trial( Vh );
+    auto v = test( Vh );
+    auto cells = elements( mesh );
+    auto problem = linearProblem( _space = Vh, _name = "nullspace-neumann" )
+        .lhs( integrate( _range = cells, _expr = inner( grad( u ), grad( v ) ) ) )
+        .rhs( integrate( _range = cells, _expr = dx( v ) ) )
+        .nullSpace( cst( 1.0 ) );
+    BOOST_REQUIRE_EQUAL( problem.nullSpace()->size(), 1 );
+    BOOST_CHECK( !problem.nearNullSpace() );
+    auto system = problem.assemble();
+    auto const backend = system.backend();
+    auto previousExact = backend->attachedNullSpace();
+    auto previousNear = backend->attachedNearNullSpace();
+    auto result = system.solve( _solution = uh, _pc = "none", _ksp = "cg", _rtolerance = 1e-12 );
+    BOOST_REQUIRE( result.converged );
+    BOOST_CHECK_SMALL( normL2( _range = cells, _expr = dxv( uh ) - cst( 1.0 ) ), 1e-8 );
+    BOOST_CHECK_SMALL( normL2( _range = cells, _expr = dyv( uh ) ), 1e-8 );
+    BOOST_CHECK( backend->attachedNullSpace() == previousExact );
+    BOOST_CHECK( backend->attachedNearNullSpace() == previousNear );
 }
 
 BOOST_AUTO_TEST_SUITE_END()

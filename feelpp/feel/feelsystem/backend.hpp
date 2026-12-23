@@ -15,8 +15,10 @@
  */
 
 #include <complex>
+#include <memory>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include <feel/feelalg/backend.hpp>
 #include <feel/options.hpp>
@@ -135,6 +137,61 @@ makeBackendLike( std::shared_ptr<Backend<ValueType>> const& reference,
     ensureBackendOptions( name, vm );
     auto const kind = Backend<ValueType>::enumToKind( reference->type() );
     return Backend<ValueType>::build( kind, name, worldComm, vm );
+}
+
+/** @brief Apply descriptor-owned kernel modes for one solve of a shared backend. */
+template <typename ValueType>
+class ScopedProblemNullSpaces
+{
+    using backend_ptrtype = std::shared_ptr<Backend<ValueType>>;
+    using basis_type = NullSpace<ValueType>;
+    using basis_ptrtype = std::shared_ptr<basis_type>;
+
+public:
+    ScopedProblemNullSpaces( backend_ptrtype const& backend,
+                             std::shared_ptr<basis_type const> const& exact,
+                             std::shared_ptr<basis_type const> const& near )
+    {
+        if ( !exact && !near )
+            return;
+
+        // Convert both bases before modifying a backend that may be shared.
+        auto exactNative = exact ? std::make_shared<basis_type>( backend, *exact ) : basis_ptrtype{};
+        auto nearNative = near ? std::make_shared<basis_type>( backend, *near ) : exactNative;
+        M_backend = backend;
+        M_previousExact = backend->attachedNullSpace();
+        M_previousNear = backend->attachedNearNullSpace();
+        backend->attachNullSpace( std::move( exactNative ) );
+        backend->attachNearNullSpace( std::move( nearNative ) );
+    }
+
+    ScopedProblemNullSpaces( ScopedProblemNullSpaces const& ) = delete;
+    ScopedProblemNullSpaces& operator=( ScopedProblemNullSpaces const& ) = delete;
+
+    ~ScopedProblemNullSpaces()
+    {
+        if ( M_backend )
+        {
+            M_backend->attachNullSpace( std::move( M_previousExact ) );
+            M_backend->attachNearNullSpace( std::move( M_previousNear ) );
+        }
+    }
+
+private:
+    backend_ptrtype M_backend;
+    basis_ptrtype M_previousExact;
+    basis_ptrtype M_previousNear;
+};
+
+/** @brief Preserve existing behavior for problem-like descriptors without kernel modes. */
+template <typename ValueType, typename ProblemType>
+auto scopedProblemNullSpaces( std::shared_ptr<Backend<ValueType>> const& backend,
+                              ProblemType const& problem )
+{
+    if constexpr ( requires { problem.nullSpace(); problem.nearNullSpace(); } )
+        return ScopedProblemNullSpaces<ValueType>( backend, problem.nullSpace(), problem.nearNullSpace() );
+    else
+        return ScopedProblemNullSpaces<ValueType>( backend, {}, {} );
 }
 
 } // namespace Feel::systems::detail

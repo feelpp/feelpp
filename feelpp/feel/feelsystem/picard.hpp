@@ -115,6 +115,7 @@ public:
         if ( !M_assembled )
             this->assemble();
 
+        auto nullSpaces = detail::scopedProblemNullSpaces( M_backend, M_problem );
         static_assert( detail::hasNamedArgument<na::solution, Args...>,
                        "Feel::systems::PicardSystem::solve requires _solution" );
         auto&& solution = detail::namedArgumentValue<na::solution>( args... );

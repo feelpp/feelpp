@@ -72,6 +72,20 @@ feelpp_add_application( sys_nonlinear_2d
     TESTS
     INSTALL )
 
+set(torsion_case "${CMAKE_CURRENT_SOURCE_DIR}/cases/torsion")
+feelpp_add_application( sys_torsion_3d
+    SRCS qs_sys_torsion.cpp
+    INCLUDE_IN_ALL
+    EXEC QS_SYS_TORSION_3D
+    LABELS feelsystem
+    TESTS
+    TEST --config-file ${torsion_case}/manufactured.cfg --no-export
+    INSTALL )
+install(DIRECTORY ${torsion_case}
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/feelpp/data/testcases/feelsystem
+  COMPONENT Bin)
+add_dependencies(qs_sys ${QS_SYS_TORSION_3D})
+
 feelpp_add_application( sys_evolution_2d
     SRCS qs_sys_evolution.cpp
     INCLUDE_IN_ALL

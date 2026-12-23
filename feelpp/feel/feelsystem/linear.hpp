@@ -189,6 +189,7 @@ class LinearSystem
         if ( !M_assembled )
             this->assemble();
 
+        auto nullSpaces = detail::scopedProblemNullSpaces( M_backend, M_problem );
         auto result = this->solveWithAuxiliaryOperators( std::forward<Args>( args )... );
         return solve_result{ result.isConverged(),
                              static_cast<int>( result.nIterations() ),
