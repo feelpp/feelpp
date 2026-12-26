@@ -36,6 +36,10 @@
 #include <feel/feelalg/petschpddm.hpp>
 #include <feel/feelpde/operatorpcdbase.hpp>
 #include <feel/feelpde/operatorpmmbase.hpp>
+#include <boost/algorithm/string.hpp>
+#include <boost/lexical_cast/try_lexical_convert.hpp>
+#include <cmath>
+#include <string_view>
 //#include <petscsystypes.h>
 
 extern "C" {
@@ -1318,23 +1322,41 @@ getOptionsDescGAMG( std::string const& prefix, std::string const& sub )
     // gamg options
     _options.add_options()
         ( prefixvm( prefix,pcctx+"gamg-type" ).c_str(), Feel::po::value<std::string>()->default_value( "agg" ),
-          "type of generalized algebraic multigrid : agg, geo " )
+          "PETSc GAMG algorithm (agg, geo or classical, depending on PETSc version)" )
         ( prefixvm( prefix,pcctx+"gamg-proc-eq-lim" ).c_str(), Feel::po::value<int>()->default_value( 50 ),
           "number of equations to aim for on coarse grids via processor reduction" )
         ( prefixvm( prefix,pcctx+"gamg-coarse-eq-lim" ).c_str(), Feel::po::value<int>()->default_value( 800 ),
           "max number of equations on coarse grids" )
-        ( prefixvm( prefix,pcctx+"gamg-threshold" ).c_str(), Feel::po::value<double>()->default_value( 0. ),
-          "relative threshold to use for dropping edges in aggregation graph" )
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,8,0 )
+        ( prefixvm( prefix,pcctx+"gamg-threshold" ).c_str(), Feel::po::value<std::string>(),
+          "edge drop threshold, or comma-separated thresholds starting at the finest level (PETSc default if omitted)" )
+        ( prefixvm( prefix,pcctx+"gamg-threshold-scale" ).c_str(), Feel::po::value<double>(),
+          "factor in [0,1] applied to the preceding threshold on each unspecified coarser level" )
+#else
+        ( prefixvm( prefix,pcctx+"gamg-threshold" ).c_str(), Feel::po::value<std::string>()->default_value( "0" ),
+          "relative threshold for dropping edges in the aggregation graph" )
+#endif
+        ( prefixvm( prefix,pcctx+"gamg-repartition" ).c_str(), Feel::po::value<bool>(),
+          "repartition degrees of freedom across processes on coarse grids" )
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,18,0 )
+        ( prefixvm( prefix,pcctx+"gamg-aggressive-coarsening" ).c_str(), Feel::po::value<int>(),
+          "number of levels using aggressive aggregation, starting at the finest level" )
+#endif
+#if PETSC_VERSION_LESS_THAN( 3,18,0 ) || PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,22,0 )
         ( prefixvm( prefix,pcctx+"gamg-set-sym-graph" ).c_str(), Feel::po::value<bool>()->default_value( true ),
-          "set for asymmetric matrice (if the matrix is sym, put to false)" )
+          "symmetrize the graph used for aggregation" )
+#else
+        ( prefixvm( prefix,pcctx+"gamg-set-sym-graph" ).c_str(), Feel::po::value<bool>(),
+          "compatibility option ignored by PETSc 3.18 through 3.21" )
+#endif
         ( prefixvm( prefix,pcctx+"gamg-reuse-interpolation").c_str(), Feel::po::value<bool>()->default_value( false ),
           "reuse prolongation operator" )
         ( prefixvm( prefix,pcctx+"gamg-nsmooths" ).c_str(), Feel::po::value<int>()->default_value( 1 ),
-          "number of smoothing steps" )
+          "number of aggregation smoothing steps used to construct prolongation" )
         ( prefixvm( prefix,pcctx+"gamg-coarse-grid-use-config-default-petsc").c_str(), Feel::po::value<bool>()->default_value( true ),
-          "verbose internal petsc info for gamg" )
-        ( prefixvm( prefix,pcctx+"gamg-levels-use-config-default-petsc").c_str(), Feel::po::value<bool>()->default_value( false ),
-          "verbose internal petsc info for gamg" )
+          "use PETSc's coarse-grid solver configuration" )
+        ( prefixvm( prefix,pcctx+"gamg-levels-use-config-default-petsc").c_str(), Feel::po::value<bool>()->default_value( true ),
+          "use PETSc's multigrid level smoother configuration" )
         ;
 
     // coarse ksp/pc
@@ -2438,8 +2460,11 @@ ConfigurePCGAMG::ConfigurePCGAMG( PC& pc, PreconditionerPetsc<double> * precFeel
     M_nLevels( option(_name="pc-mg-levels",_prefix=prefix,_sub=sub,_vm=this->vm()).as<int>() ),
     M_procEqLim( option(_name="pc-gamg-proc-eq-lim",_prefix=prefix,_sub=sub,_vm=this->vm()).as<int>() ),
     M_coarseEqLim(option(_name="pc-gamg-coarse-eq-lim",_prefix=prefix,_sub=sub,_vm=this->vm()).as<int>() ),
-    M_threshold( option(_name="pc-gamg-threshold",_prefix=prefix,_sub=sub,_vm=this->vm()).as<double>() ),
-    M_setSymGraph( option(_name="pc-gamg-set-sym-graph",_prefix=prefix,_sub=sub,_vm=this->vm()).as<bool>() ),
+    M_threshold( getOptionIfAvalaible<std::string>::apply(_name="pc-gamg-threshold",_prefix=prefix,_sub=sub,_vm=this->vm()) ),
+    M_thresholdScale( getOptionIfAvalaible<double>::apply(_name="pc-gamg-threshold-scale",_prefix=prefix,_sub=sub,_vm=this->vm()) ),
+    M_repartition( getOptionIfAvalaible<bool>::apply(_name="pc-gamg-repartition",_prefix=prefix,_sub=sub,_vm=this->vm()) ),
+    M_setSymGraph( getOptionIfAvalaible<bool>::apply(_name="pc-gamg-set-sym-graph",_prefix=prefix,_sub=sub,_vm=this->vm()) ),
+    M_aggressiveCoarsening( getOptionIfAvalaible<int>::apply(_name="pc-gamg-aggressive-coarsening",_prefix=prefix,_sub=sub,_vm=this->vm()) ),
     M_reuseInterpolation( option(_name="pc-gamg-reuse-interpolation",_prefix=prefix,_sub=sub,_vm=this->vm()).as<bool>() ),
     M_nSmooths( option(_name="pc-gamg-nsmooths",_prefix=prefix,_sub=sub,_vm=this->vm()).as<int>() ),
     M_coarseGridUseConfigDefaultPetsc( option(_name="pc-gamg-coarse-grid-use-config-default-petsc",_prefix=prefix,_sub=sub,_vm=this->vm()).as<bool>() ),
@@ -2471,69 +2496,87 @@ ConfigurePCGAMG::run( PC& pc )
 #if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,3,0 )
     bool pcSetupNotCalled = !pc->setupcalled;
 
-    std::string petscPrefixStr;
-    std::vector<std::string> petscOptionsValueAdded;
     if ( pcSetupNotCalled )
     {
-        // set type of multigrid (agg only supported)
         this->check( PCGAMGSetType( pc, M_gamgType.c_str() ) );
 
-        const char     *petscPrefix = NULL;
-        this->check( PCGetOptionsPrefix(pc,&petscPrefix ) );
-        if ( petscPrefix != NULL )
-            petscPrefixStr = petscPrefix;
-
-        std::vector<std::pair<std::string,std::string>> petscOptionsValueToAdd;
-        petscOptionsValueToAdd.push_back( std::make_pair( (boost::format("-%1%pc_gamg_sym_graph")%petscPrefixStr).str(),  boost::lexical_cast<std::string>(M_setSymGraph) ) );
-        petscOptionsValueToAdd.push_back( std::make_pair( (boost::format("-%1%pc_gamg_agg_nsmooths")%petscPrefixStr).str(),  boost::lexical_cast<std::string>(M_nSmooths) ) );
-
-        for ( auto const& petscOpt : petscOptionsValueToAdd )
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,8,0 )
+        // The threshold setter uses the scale to fill in the remaining coarser levels.
+        if ( M_thresholdScale )
         {
-            std::string const& key = petscOpt.first;
-            std::string const& value = petscOpt.second;
-            PetscBool hasOption;
-#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,7,0 )
-            this->check( PetscOptionsHasName( NULL, NULL, key.c_str(), &hasOption ) );
-#else
-            this->check( PetscOptionsHasName( NULL, key.c_str(), &hasOption ) );
-#endif
-            if ( !hasOption )
-            {
-#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,7,0 )
-                this->check( PetscOptionsSetValue( NULL,  key.c_str(), value.c_str() ) );
-#else
-                this->check( PetscOptionsSetValue( key.c_str(), value.c_str() ) );
-#endif
-                petscOptionsValueAdded.push_back( key );
-            }
+            CHECK( *M_thresholdScale >= 0 && *M_thresholdScale <= 1 )
+                << "pc-gamg-threshold-scale must be in [0, 1]";
+            this->check( PCGAMGSetThresholdScale( pc, *M_thresholdScale ) );
         }
-        //this->check( PetscOptionsSetValue(NULL, "-mg_coarse_pc_type", boost::lexical_cast<std::string>("none").c_str()) );
+        if ( M_threshold )
+        {
+            std::vector<std::string> tokens;
+            boost::split( tokens, *M_threshold, boost::is_any_of( "," ) );
+            std::vector<PetscReal> thresholds;
+            thresholds.reserve( tokens.size() );
+            for ( auto& token : tokens )
+            {
+                boost::trim( token );
+                double threshold;
+                CHECK( boost::conversion::try_lexical_convert( token, threshold ) &&
+                       std::isfinite( threshold ) && threshold < 1 )
+                    << "pc-gamg-threshold expects finite values below 1, got '" << token << "'";
+                thresholds.push_back( static_cast<PetscReal>( threshold ) );
+            }
+#if PETSC_VERSION_LESS_THAN( 3,13,0 )
+            // Older setters fill the remaining entries unconditionally in a 30-element array.
+            if ( thresholds.size() >= 30 )
+                thresholds.resize( 29 );
+#endif
+            this->check( PCGAMGSetThreshold( pc, thresholds.data(), static_cast<PetscInt>( thresholds.size() ) ) );
+        }
+        else if ( M_thresholdScale )
+        {
+            // Keep the PETSc default on the finest level when only the scale is provided.
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,18,0 )
+            PetscReal threshold = -1;
+#else
+            PetscReal threshold = 0;
+#endif
+            this->check( PCGAMGSetThreshold( pc, &threshold, 1 ) );
+        }
+#else
+        if ( M_threshold )
+            this->check( PCGAMGSetThreshold( pc, boost::lexical_cast<double>( *M_threshold ) ) );
+#endif
+        if ( M_repartition )
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,8,0 )
+            this->check( PCGAMGSetRepartition( pc, *M_repartition ? PETSC_TRUE : PETSC_FALSE ) );
+#else
+            this->check( PCGAMGSetRepartitioning( pc, *M_repartition ? PETSC_TRUE : PETSC_FALSE ) );
+#endif
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,18,0 )
+        if ( M_aggressiveCoarsening )
+            this->check( PCGAMGSetAggressiveLevels( pc, *M_aggressiveCoarsening ) );
+#endif
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,22,0 )
+        if ( M_setSymGraph )
+            this->check( PCGAMGSetGraphSymmetrize( pc, *M_setSymGraph ? PETSC_TRUE : PETSC_FALSE ) );
+#elif PETSC_VERSION_LESS_THAN( 3,18,0 )
+        if ( M_setSymGraph )
+            this->check( PCGAMGSetSymGraph( pc, *M_setSymGraph ? PETSC_TRUE : PETSC_FALSE ) );
+#else
+        if ( M_setSymGraph )
+            LOG(WARNING) << "PETSc 3.18 through 3.21 ignore pc-gamg-set-sym-graph";
+#endif
+        this->check( PCGAMGSetNSmooths( pc, M_nSmooths ) );
 
-        // PCSetFromOptions is called here because PCGAMGSetType destroy all unless the type_name
-        this->check( PCSetFromOptions( pc ) );
-
-        //
         this->check( PCGAMGSetNlevels( pc,M_nLevels ) );
         // Set number of equations to aim for on coarse grids via processor reduction
         this->check( PCGAMGSetProcEqLim( pc, M_procEqLim ) );
         // Set max number of equations on coarse grids
         this->check( PCGAMGSetCoarseEqLim( pc, M_coarseEqLim ) );
-#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,8,0 )
-        this->check( PCGAMGSetThresholdScale( pc, M_threshold ) );
-#else
-        // Relative threshold to use for dropping edges in aggregation graph
-        this->check( PCGAMGSetThreshold( pc, M_threshold ) );
-#endif
-        // not works!!(seems to be missing PetscObjectComposeFunction with this function)
-        //this->check( PCGAMGSetSymGraph( pc, ( M_setSymGraph )?PETSC_TRUE : PETSC_FALSE ) );
         // Reuse prolongation operator
 #if PETSC_VERSION_LESS_THAN( 3,5,5 )
         this->check( PCGAMGSetReuseProl( pc, ( M_reuseInterpolation )?PETSC_TRUE : PETSC_FALSE ) );
 #else
         this->check( PCGAMGSetReuseInterpolation( pc, ( M_reuseInterpolation )?PETSC_TRUE : PETSC_FALSE ) );
 #endif
-        // not work also
-        //this->check( PCGAMGSetNSmooths( pc, 30 ) );
     }
 
     // setup sub-pc
@@ -2549,14 +2592,6 @@ ConfigurePCGAMG::run( PC& pc )
         else if ( M_mgType=="kaskade" ) this->check( PCMGSetType( pc, PC_MG_KASKADE ) );
         else CHECK( false ) << "invalid mgType :" << M_mgType << "\n";
 
-        for ( std::string const& key : petscOptionsValueAdded )
-        {
-#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3,7,0 )
-            this->check( PetscOptionsClearValue(NULL, key.c_str()) );
-#else
-            this->check( PetscOptionsClearValue(key.c_str()) );
-#endif
-        }
     }
 
     // configure coarse pc

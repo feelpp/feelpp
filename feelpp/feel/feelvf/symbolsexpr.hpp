@@ -675,13 +675,13 @@ struct SymbolsExpr : public SymbolsExprBase
                                    {
                                        using mesh_type = typename std::decay_t<decltype(e)>::type;
                                        using gm_type = typename mesh_type::gm_type;
+                                       using gm1_type = typename mesh_type::gm1_type;
                                        using geoelement_type = typename mesh_type::element_type;
 
                                        using state_type = std::decay_t<decltype(state)>;
 
-                                       if constexpr ( geoelement_type::nOrder > 1 )
+                                       if constexpr ( !std::is_same_v<gm_type,gm1_type> )
                                        {
-                                           using gm1_type = typename mesh_type::gm1_type;
                                            auto met_gN = createTensorContextImpl<gm_type,geoelement_type>( sePtr );
                                            auto met_g1 = createTensorContextImpl<gm1_type,geoelement_type>( sePtr );
                                            return hana::union_( std::forward<state_type>( state ), hana::union_( std::move(met_gN), std::move(met_g1) ) );

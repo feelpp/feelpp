@@ -20,7 +20,14 @@ public :
     using expr_laplacian_type = std::decay_t<decltype(laplacianv(field_type{}))>;
     using value_type = typename field_clean_type::value_type;
 
-    static const bool laplacian_is_zero = field_clean_type::fe_type::nOrder < 2;
+    static const bool laplacian_is_zero_c = field_clean_type::fe_type::is_order_dynamic ? false : field_clean_type::fe_type::nOrder < 2;
+
+    bool laplacianIsZero() const
+        {
+            if ( !M_enableLaplacian )
+                return true;
+            return Feel::unwrap_ptr( M_field ).functionSpace()->order() < 2;
+        }
 
     ExprEvaluateFieldOperators( field_type const& field )
         :
@@ -70,9 +77,27 @@ public :
             return res;
         }
 
-    static uint16_type polynomialOrderId() { return expr_id_type::expression_type::element_type::functionspace_type::basis_type::nOrder; }
-    static uint16_type polynomialOrderGrad() { return std::max( expr_id_type::expression_type::element_type::functionspace_type::basis_type::nOrder-1,0); }
-    static uint16_type polynomialOrderLaplacian() { return std::max( expr_id_type::expression_type::element_type::functionspace_type::basis_type::nOrder-2,0); }
+    uint16_type polynomialOrderId() const
+        {
+            if ( M_exprId )
+                return M_exprId->polynomialOrder();
+            else
+                return 0;
+        }
+    uint16_type polynomialOrderGrad() const
+        {
+            if ( M_exprGrad )
+                return M_exprGrad->polynomialOrder();
+            else
+                return 0;
+        }
+    uint16_type polynomialOrderLaplacian() const
+        {
+            if ( M_exprLaplacian )
+                return M_exprLaplacian->polynomialOrder();
+            else
+                return 0;
+        }
 
     template<typename Geo_t, typename Basis_i_t, typename Basis_j_t>
     struct tensor
@@ -138,9 +163,9 @@ public :
                     M_tensorExprGrad->update( geom );
                     hasGrad = true;
                 }
-                if constexpr ( !laplacian_is_zero )
+                if constexpr ( !laplacian_is_zero_c )
                 {
-                    if ( M_tensorExprLaplacian )
+                    if ( !M_expr.laplacianIsZero() && M_tensorExprLaplacian )
                     {
                         M_tensorExprLaplacian->update( geom );
                         hasLaplacian = true;
@@ -156,9 +181,9 @@ public :
                     M_tensorExprId.emplace( expr.exprId(), theInitArgs... );
                 if ( expr.isEnabledGrad() )
                     M_tensorExprGrad.emplace( expr.exprGrad(), theInitArgs... );
-                if constexpr ( !laplacian_is_zero )
+                if constexpr ( !laplacian_is_zero_c )
                 {
-                    if ( expr.isEnabledLaplacian() )
+                    if ( !expr.laplacianIsZero() && expr.isEnabledLaplacian() )
                         M_tensorExprLaplacian.emplace( expr.exprLaplacian(), theInitArgs... );
                 }
             }
@@ -179,7 +204,7 @@ public :
                     M_localEvalGrad.resize( nPoints );
                     //M_localEvalGrad.setConstant( nPoints, this->M_zeroLocTensor2 );
                 }
-                if constexpr ( !laplacian_is_zero )
+                if constexpr ( !laplacian_is_zero_c )
                 {
                     if ( hasLaplacian && M_localEvalLaplacian.size() != nPoints )
                         M_localEvalLaplacian.resize( nPoints );
@@ -209,7 +234,7 @@ public :
                         }
                     }
 
-                    if constexpr ( !laplacian_is_zero )
+                    if constexpr ( !laplacian_is_zero_c )
                     {
                         if ( hasLaplacian )
                         {
