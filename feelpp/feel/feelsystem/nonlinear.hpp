@@ -19,10 +19,12 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <feel/feelalg/backend.hpp>
 #include <feel/feelsystem/backend.hpp>
 #include <feel/feelsystem/concepts.hpp>
+#include <feel/feelvf/dirichletconstraints.hpp>
 #include <feel/feelsystem/namedarguments.hpp>
 #include <feel/feelsystem/result.hpp>
 
@@ -218,6 +220,7 @@ class NonlinearSystem
         M_problem.assembleAffine( M_affineMatrix, M_affineRhs );
         M_affineMatrix->close();
         M_affineRhs->close();
+        this->refreshConstraints();
         M_assembled = true;
         return *this;
     }
@@ -229,6 +232,8 @@ class NonlinearSystem
     {
         if ( !M_assembled )
             this->assemble();
+        else
+            this->refreshConstraints();
         this->updateResidual( x, M_residual );
         return *this;
     }
@@ -240,6 +245,8 @@ class NonlinearSystem
     {
         if ( !M_assembled )
             this->assemble();
+        else
+            this->refreshConstraints();
         this->updateJacobian( x, M_jacobian );
         return *this;
     }
@@ -282,6 +289,21 @@ class NonlinearSystem
             residual->add( -1.0, *M_affineRhs );
         M_problem.assembleResidualTerms( state, residual );
         residual->close();
+        if ( !M_dirichletGroups.empty() )
+        {
+            // Replace only the row of the strong boundary equation. The
+            // remaining residual entries still use the full state x.
+            auto const& current = static_cast<vector_type const&>( *x );
+            auto const dataMap = residual->mapPtr();
+            for ( auto const& group : M_dirichletGroups )
+                for ( int dof : group.dofs )
+                {
+                    if ( dataMap && dataMap->dofGlobalProcessIsGhost( dof ) )
+                        continue;
+                    residual->set( dof, group.valueOnDiagonal * ( current( dof ) - (*group.values)( dof ) ) );
+                }
+            residual->close();
+        }
     }
 
     /**
@@ -298,6 +320,12 @@ class NonlinearSystem
             jacobian->addMatrix( 1.0, M_affineMatrix );
         M_problem.assembleJacobianTerms( state, jacobian );
         jacobian->close();
+        if ( !M_dirichletGroups.empty() )
+        {
+            M_constraintRhs->zero();
+            M_constraintRhs->close();
+            vf::applyDeferredDirichletGroups( M_dirichletGroups, jacobian, M_constraintRhs );
+        }
     }
 
     /**
@@ -311,6 +339,8 @@ class NonlinearSystem
     {
         if ( !M_assembled )
             this->assemble();
+        else
+            this->refreshConstraints();
 
         static_assert( detail::hasNamedArgument<na::solution, Args...>,
                        "Feel::systems::NonlinearSystem::solve requires _solution" );
@@ -324,6 +354,7 @@ class NonlinearSystem
                                                      { M_updateExternalState = {}; } );
 
         auto& nonlinearSolver = *M_backend->nlSolver();
+        auto nullSpaces = detail::scopedProblemNullSpaces( M_backend, M_problem );
         auto callbackGuard = detail::NonlinearCallbackGuard{ nonlinearSolver };
         nonlinearSolver.residual =
             [this]( vector_ptrtype const& x, vector_ptrtype& residual )
@@ -348,6 +379,17 @@ class NonlinearSystem
     }
 
   private:
+    /** @brief Refresh prescribed values once for each solve or explicit assembly. */
+    void refreshConstraints()
+    {
+        if constexpr ( requires { M_problem.nonlinearConstraints( M_jacobian, M_residual ); } )
+        {
+            M_dirichletGroups = M_problem.nonlinearConstraints( M_jacobian, M_residual );
+            if ( !M_dirichletGroups.empty() && !M_constraintRhs )
+                M_constraintRhs = M_backend->newVector( _test = M_problem.space() );
+        }
+    }
+
     /** @brief Synchronize an external finite-element solution with backend vector state. */
     void updateExternalState( vector_ptrtype const& x )
     {
@@ -365,6 +407,10 @@ class NonlinearSystem
     matrix_ptrtype M_jacobian;
     /** @brief Owned residual vector storage. */
     vector_ptrtype M_residual;
+    /** @brief Synchronized essential boundary rows and prescribed values for the active solve. */
+    std::vector<vf::DeferredDirichletGroup<vector_ptrtype>> M_dirichletGroups;
+    /** @brief Scratch right-hand side for Jacobian elimination. */
+    vector_ptrtype M_constraintRhs;
     /** @brief Affine matrix assembled once and reused in residual/Jacobian callbacks. */
     matrix_ptrtype M_affineMatrix;
     /** @brief Affine rhs assembled once and reused in residual callbacks. */

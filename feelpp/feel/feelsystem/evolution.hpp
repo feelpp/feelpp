@@ -265,6 +265,7 @@ class TimeStepSystem
         if ( !M_assembled )
             this->assemble();
 
+        auto nullSpaces = detail::scopedProblemNullSpaces( M_backend, M_problem );
         auto result = M_backend->solve( _matrix = M_activeMatrix,
                                         _rhs = M_activeRhs,
                                         std::forward<Args>( args )... );

@@ -15,6 +15,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <concepts>
 #include <functional>
 #include <map>
@@ -32,6 +33,7 @@
 #include <feel/feelsystem/auxiliary.hpp>
 #include <feel/feelsystem/concepts.hpp>
 #include <feel/feelsystem/execution.hpp>
+#include <feel/feelsystem/postprocess.hpp>
 #include <feel/feelsystem/strategy.hpp>
 #include <feel/feelsystem/terms.hpp>
 #include <feel/feelvf/form.hpp>
@@ -111,6 +113,9 @@ class Problem
     using element_type = typename space_type::element_type;
     /** @brief Feel++ backend type used by assembled systems. */
     using backend_type = Backend<value_type>;
+    /** @brief Basis of exact null or low-energy modes on this function space. */
+    using null_space_type = NullSpace<value_type>;
+    using null_space_ptrtype = std::shared_ptr<null_space_type const>;
     /** @brief Sparse matrix pointer type used by assembled systems. */
     using matrix_ptrtype = typename backend_type::sparse_matrix_ptrtype;
     /** @brief Vector pointer type used by assembled systems. */
@@ -205,6 +210,54 @@ class Problem
     space_ptrtype const& space() const noexcept { return M_space; }
     /** @brief Problem/backend option prefix. */
     std::string const& name() const noexcept { return M_name; }
+    /** @brief Register and evaluate quantities of interest for the problem state. */
+    ProblemPostprocess<element_type>& postprocess() noexcept { return M_postprocess; }
+    ProblemPostprocess<element_type> const& postprocess() const noexcept { return M_postprocess; }
+
+    /**
+     * @brief Register an exact kernel basis for the assembled operator.
+     *
+     * Modes must use the problem's distributed degree-of-freedom map. The
+     * descriptor shares ownership of the basis; its vectors must stay unchanged.
+     * Register collectively on the space communicator before assembly.
+     */
+    Problem& nullSpace( null_space_ptrtype modes ) requires ( !has_tag<generalized_eigen_t> )
+    {
+        M_nullSpace = std::move( modes );
+        return *this;
+    }
+
+    /** @brief Interpolate and orthonormalize real-valued exact kernel modes. */
+    template <typename... Expressions>
+        requires ( sizeof...( Expressions ) > 0 && std::same_as<value_type, double> &&
+                   ( std::derived_from<std::remove_cvref_t<Expressions>, ExprBase> && ... ) &&
+                   !has_tag<generalized_eigen_t> )
+    Problem& nullSpace( Expressions&&... expressions )
+    {
+        return this->nullSpace( Feel::nullspace_ptr( M_space, std::forward<Expressions>( expressions )... ) );
+    }
+
+    /** @brief Register an approximate kernel basis for multigrid interpolation. */
+    Problem& nearNullSpace( null_space_ptrtype modes ) requires ( !has_tag<generalized_eigen_t> )
+    {
+        M_nearNullSpace = std::move( modes );
+        return *this;
+    }
+
+    /** @brief Interpolate and orthonormalize real-valued low-energy modes. */
+    template <typename... Expressions>
+        requires ( sizeof...( Expressions ) > 0 && std::same_as<value_type, double> &&
+                   ( std::derived_from<std::remove_cvref_t<Expressions>, ExprBase> && ... ) &&
+                   !has_tag<generalized_eigen_t> )
+    Problem& nearNullSpace( Expressions&&... expressions )
+    {
+        return this->nearNullSpace( Feel::nullspace_ptr( M_space, std::forward<Expressions>( expressions )... ) );
+    }
+
+    /** @brief Exact kernel basis, or an empty pointer if unspecified. */
+    null_space_ptrtype const& nullSpace() const noexcept { return M_nullSpace; }
+    /** @brief Near-kernel basis, or an empty pointer if unspecified. */
+    null_space_ptrtype const& nearNullSpace() const noexcept { return M_nearNullSpace; }
 
     /**
      * @brief Merge symbolic parameter values used by stored expression terms.
@@ -659,6 +712,8 @@ class Problem
      *
      * Supported named arguments include `_range`, `_element`, `_expr`,
      * optional `_type`, and optional `_value_on_diagonal`.
+     * Nonlinear problems use row elimination with a positive diagonal, so
+     * the Jacobian remains the derivative of the complete constrained residual.
      */
     template <typename... Args>
     Problem& dirichlet( Args&&... args )
@@ -673,6 +728,14 @@ class Problem
         auto storedExpr = std::make_shared<std::decay_t<decltype( expr )>>( std::move( expr ) );
         auto parameters = M_parameterValues;
 
+        if constexpr ( has_tag<nonlinear_t> )
+        {
+            if ( type != "elimination" )
+                throw std::invalid_argument( "Nonlinear Dirichlet conditions require row elimination" );
+            if ( !std::isfinite( valueOnDiagonal ) || valueOnDiagonal <= 0 )
+                throw std::invalid_argument( "Nonlinear Dirichlet diagonal must be positive" );
+            ++M_nonlinearDirichletCount;
+        }
         this->addDescriptor( term_role::constraint );
         this->addConstraintActions(
             [range, element, storedExpr, parameters, type, valueOnDiagonal]( auto& a, auto& l )
@@ -1410,6 +1473,35 @@ class Problem
             action( context );
         }
         return detail::completeActiveSystem( a.activeSystem( l ), matrix, vector );
+    }
+
+    /**
+     * @brief Resolve nonlinear essential conditions without modifying the operator.
+     *
+     * Reuse the deferred on() constraint collector, including its component
+     * mapping, precedence and distributed degree-of-freedom synchronization.
+     */
+    auto nonlinearConstraints( matrix_ptrtype const& matrix, vector_ptrtype const& vector ) const
+    {
+        if ( M_constraintActions.size() != M_nonlinearDirichletCount || !M_timedConstraintActions.empty() )
+            throw std::invalid_argument( "Use dirichlet() for nonlinear essential constraints" );
+        if ( M_constraintActions.empty() )
+            return std::vector<vf::DeferredDirichletGroup<vector_ptrtype>>{};
+
+        auto a = form2( _test = M_space, _trial = M_space, _matrix = matrix );
+        auto l = form1( _test = M_space, _vector = vector );
+        a.deferDirichlet();
+        for ( auto const& action : M_constraintActions )
+        {
+            auto context = this->makeAssemblyContext( AssemblyMode::Constraint, term_role::constraint );
+            context.matrix = &matrix;
+            context.vector = &vector;
+            context.bilinearForm = &a;
+            context.linearForm = &l;
+            action( context );
+        }
+        auto const& constraints = a.deferredDirichletStatePtr()->pendingConstraints;
+        return vf::makeDeferredDirichletGroups( constraints.entries(), vector );
     }
 
     /**
@@ -2161,6 +2253,10 @@ class Problem
     std::string M_name;
     /** @brief Stored term descriptors in insertion order. */
     term_container_type M_terms;
+    /** @brief Postprocessing callbacks independent of variational assembly. */
+    ProblemPostprocess<element_type> M_postprocess;
+    null_space_ptrtype M_nullSpace;
+    null_space_ptrtype M_nearNullSpace;
     /** @brief Matrix actions grouped with their storage role. */
     std::vector<std::pair<term_role, matrix_action_type>> M_matrixActions;
     /** @brief Stationary matrix actions replayed on an owned-plus-ghost map. */
@@ -2179,6 +2275,8 @@ class Problem
     std::vector<jacobian_action_type> M_jacobianActions;
     /** @brief Stationary constraint callbacks. */
     std::vector<constraint_action_type> M_constraintActions;
+    /** @brief Number of typed Dirichlet constraints supported by Newton assembly. */
+    std::size_t M_nonlinearDirichletCount = 0;
     /** @brief Constraints replayed on the owned-plus-ghost local operator. */
     std::vector<constraint_action_type> M_localConstraintActions;
     /** @brief Time-step-aware constraint callbacks. */

@@ -1,0 +1,71 @@
+= Finite-strain torsion of a square bar
+:stem: latexmath
+
+This quickstart uses an isoparametric quadratic displacement space on the
+three-dimensional reference bar, a St Venant–Kirchhoff material and load
+continuation through the nonlinear Problem API.
+
+For reference coordinates stem:[X] and displacement stem:[u], define
+
+[stem]
+++++
+F=I+\nabla_Xu,\qquad E=\tfrac12(F^TF-I),\qquad
+S=\lambda\operatorname{tr}(E)I+2\mu E,\qquad P=FS.
+++++
+
+With no body force and traction-free exterior faces, the weak residual is
+stem:[R(u;v)=\int_{\Omega_0}P:\nabla_Xv\,dX]. The code divides it by
+Young's modulus for numerical scaling. For a displacement increment
+stem:[z] with stem:[H=\nabla_Xz], its consistent tangent uses
+
+[stem]
+++++
+\delta E=\operatorname{sym}(F^TH),\quad
+\delta S=\lambda\operatorname{tr}(\delta E)I+2\mu\delta E,\quad
+\delta P=HS+F\delta S.
+++++
+
+The bar is clamped at stem:[X_1=5] m. At stem:[X_1=0], prescribe the rotation
+of the transverse coordinates around stem:[(0.5,0.5)] m. The axial
+displacement on this end remains free. Newton starts from the preceding
+equilibrium plus the increment of a kinematic twist distributed along the
+length of the bar. The six rigid-body modes of the reference configuration
+provide the near null space for algebraic multigrid.
+The reference cells are affine even though the geometry and displacement
+use quadratic interpolation. Fourth-order quadrature integrates the
+degree-four equilibrium and tangent integrands on these cells. The
+`quadrature-order` option allows higher orders on curved reference meshes.
+
+The nonlinear Dirichlet equations replace constrained residual rows by
+stem:[d_i(u_i-g_i)] and their Jacobian rows by stem:[d_i e_i^T]. The
+unconstrained rows preserve the complete derivative with respect to the
+displacement. The resulting linearized system uses an iterative solver.
+
+Run the manufactured check and the torsion example with the installed
+quickstart executable.
+
+[source,shell]
+----
+feelpp_qs_sys_torsion_3d --config-file manufactured.cfg --no-export
+feelpp_qs_sys_torsion_3d --config-file torsion.cfg
+----
+
+The manufactured case prescribes an affine displacement on all faces, so
+the first Piola stress is constant and its divergence vanishes. The check
+compares the computed displacement with that exact solution and verifies
+the complete constrained tangent with centered finite differences at a
+converged nonzero state. Each accepted continuation step records the
+sampled minimum and maximum of stem:[\det F], relative volume change,
+strain energy, boundary error, and average axial end displacement through
+the Problem postprocessing registry. A virtual unit rotation of the
+deformed end gives the reaction moment from the unmodified weak residual.
+Trapezoidal integration of this moment over the loading path gives the
+work, which is compared with the elastic energy. The output files
+`torsion.csv` and `torsion-quantities.csv` contain the histories and units.
+
+The final EnSight Gold fields include the quadratic reference geometry,
+the displacement, and an L2 projection of the Cauchy von Mises stress onto
+the continuous quadratic scalar space. The projection is a derived field
+for visualization and has units Pa. The minimum Jacobian is sampled at
+quadrature points. Mesh refinement and comparison of integral quantities
+remain necessary for quantitative convergence assessment.
