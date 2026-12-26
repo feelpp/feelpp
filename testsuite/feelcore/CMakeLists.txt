@@ -16,6 +16,7 @@ if ( SPECX_FOUND )
   feelpp_add_test(taskflow LINK_LIBRARIES Feelpp::feelpp_taskflow)
 endif()
 feelpp_add_test( range )
+feelpp_add_test( version NO_MPI_TEST )
 
 feelpp_get_compile_definition(Feelpp::feelpp FEELPP_HAS_PETSC)
 # test scatter/gather: identified a bug in PETSc up to 3.5.1

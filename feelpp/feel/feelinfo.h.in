@@ -8,8 +8,16 @@
 /* revision */
 #cmakedefine01 FEELPP_REVISION @FEELPP_REVISION@ //
 
-/* full blown version */
-#cmakedefine FEELPP_VERSION @FEELPP_VERSION@
+// Numeric version for preprocessor checks and Info::version().
+#define FEELPP_VERSION @FEELPP_VERSION@ULL
+#define FEELPP_VERSION_MAJOR_MAX @FEELPP_VERSION_MAJOR_MAX@
+#define FEELPP_VERSION_MINOR_MAX @FEELPP_VERSION_MINOR_MAX@
+#define FEELPP_VERSION_MICRO_MAX @FEELPP_VERSION_MICRO_MAX@
+
+// Each argument must be in [0, FEELPP_VERSION_<component>_MAX].
+#define FEELPP_MAKE_VERSION( major, minor, micro )                                           \
+    ( ( ( 0ULL + (major) ) << @FEELPP_VERSION_MAJOR_SHIFT@ )                                \
+      | ( ( 0ULL + (minor) ) << @FEELPP_VERSION_MINOR_SHIFT@ ) | (micro) )
 
 /* metadata version information: git ... */
 #cmakedefine01 FEELPP_VERSION_METADATA @FEELPP_VERSION_METADATA@ //
@@ -18,16 +26,17 @@
 #cmakedefine01 FEELPP_VERSION_PRERELEASE @FEELPP_VERSION_PRERELEASE@ //
 
 /* major version number */
-#cmakedefine01 FEELPP_VERSION_MAJOR @FEELPP_VERSION_MAJOR@ //
+#define FEELPP_VERSION_MAJOR @FEELPP_VERSION_MAJOR@
 
 /* micro version number */
-#cmakedefine01 FEELPP_VERSION_MICRO @FEELPP_VERSION_MICRO@ //
+#define FEELPP_VERSION_MICRO @FEELPP_VERSION_MICRO@
 
 /* minor version number */
-#cmakedefine01 FEELPP_VERSION_MINOR @FEELPP_VERSION_MINOR@ //
+#define FEELPP_VERSION_MINOR @FEELPP_VERSION_MINOR@
 
 /* Feel version string */
 #cmakedefine FEELPP_VERSION_STRING @FEELPP_VERSION_STRING@
+#define FEELPP_VERSION_STRING_LITERAL "@FEELPP_VERSION_STRING@"
 
 /* the cmake install prefix */
 #cmakedefine INSTALL_PREFIX @CMAKE_INSTALL_PREFIX@
