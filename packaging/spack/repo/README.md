@@ -37,6 +37,16 @@ Current overlays:
   - keeps the reachable MacPorts distfiles mirror as the fallback base for
     older tarball URLs because `https://www.ginac.de/ginac-1.8.8.tar.bz2` now
     returns `404`
+- `mumps`
+  - links shared MPI libraries on Darwin with the MPI provider's `MPIFC`
+    (`mpifort` for Open MPI), falling back to the MPI compiler in `FC`
+  - preserves the wrapper's linker flags for Fortran `MPI_IN_PLACE` in the
+    distributed right-hand side map
+  - carries the pinned builtin `Makefile.inc` because the inherited recipe
+    loads this template relative to the overlay module
+  - verify with two ranks of `feelpp_test_mumps` and set `PETSC_OPTIONS` to
+    `-mat_mumps_icntl_20 0 -ksp_view ::ascii_info_detail`, then repeat with
+    `10`. Check the reported `ICNTL(20)` and the solution error in both runs.
 - `petsc`
   - keeps the builtin PETSc recipe but overrides the install target for
     `+hpddm`
