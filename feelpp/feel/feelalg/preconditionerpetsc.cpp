@@ -1,26 +1,15 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t  -*-
-
-  This file is part of the Feel library
-
-  Author(s): Christophe Prud'homme <christophe.prudhomme@feelpp.org>
-       Date: 2012-01-16
-
-  Copyright (C) 2012 Université Joseph Fourier (Grenoble I)
-
-  This library is free software; you can redistribute it and/or
-  modify it under the terms of the GNU Lesser General Public
-  License as published by the Free Software Foundation; either
-  version 2.1 of the License, or (at your option) any later version.
-
-  This library is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
-  Lesser General Public License for more details.
-
-  You should have received a copy of the GNU Lesser General Public
-  License along with this library; if not, write to the Free Software
-  Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
-*/
+/*
+ * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@feelpp.org>
+ * SPDX-FileContributor: Vincent Chabannes <vincent.chabannes@feelpp.org>
+ * SPDX-FileContributor: Vincent Huber <vincent.huber@cemosis.fr>
+ * SPDX-FileContributor: Pierre Jolivet <jolivet@ann.jussieu.fr>
+ * SPDX-FileContributor: Thibaut Metivet <thibaut.metivet@gmail.com>
+ *
+ * SPDX-FileCopyrightText: 2012 Université Joseph Fourier (Grenoble I)
+ * SPDX-FileCopyrightText: 2012-2026 University of Strasbourg
+ *
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ */
 /**
    \file preconditionerpetsc.cpp
    \author Christophe Prud'homme <christophe.prudhomme@feelpp.org>
@@ -1738,6 +1727,29 @@ ConfigurePCLU::run( PC& pc )
                 this->check( MatMumpsSetIcntl(F,icntl,ival) );
             }
         }
+
+#if PETSC_VERSION_GREATER_OR_EQUAL_THAN( 3, 14, 0 )
+        // PETSc chooses the dense RHS scatter during symbolic factorization.
+        // MatMumpsSetIcntl alone cannot select that scatter for subsequent solves.
+        constexpr int rhsControl = 20;
+        auto const& [hasRhsMode, rhsMode] = M_mumpsParameters[rhsControl - 1];
+        if ( hasRhsMode )
+        {
+            char const* prefix = nullptr;
+            this->check( MatGetOptionsPrefix( F, &prefix ) );
+            auto const key = fmt::format( "-{}mat_mumps_icntl_20", prefix ? prefix : "" );
+            PetscBool hasOption = PETSC_FALSE;
+            this->check( PetscOptionsHasName( nullptr, nullptr, key.c_str(), &hasOption ) );
+            if ( !hasOption )
+            {
+                auto const value = std::to_string( rhsMode );
+                this->check( PetscOptionsSetValue( nullptr, key.c_str(), value.c_str() ) );
+                auto const setupError = PCSetUp( pc );
+                this->check( PetscOptionsClearValue( nullptr, key.c_str() ) );
+                this->check( setupError );
+            }
+        }
+#endif
 #else
         CHECK( false ) << "mumps not installed with PETSc";
 #endif

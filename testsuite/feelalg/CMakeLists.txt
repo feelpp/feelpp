@@ -11,6 +11,23 @@ if(FEELPP_HAS_PETSC)
   feelpp_add_test( hpddm_two_level CLI "--test-hpddm-one-level.pc-type=hpddm --test-hpddm-algebraic-two-level.pc-type=hpddm --test-hpddm-algebraic-two-level.pc-hpddm-levels-1-st-pc-type=mat --test-hpddm-algebraic-two-level.pc-hpddm-levels-1-eps-nev=2" )
   feelpp_add_test( hpddm_laplacian CLI "--gmsh.hsize=0.2 --test-hpddm-laplacian.pc-type=hpddm" )
   feelpp_add_test( mumps )
+  # Run the opt-in Feel++ case separately from the PETSc reproducer and its macOS defaults.
+  if ( NProcs2 GREATER 1 )
+    foreach( mode IN ITEMS 0 10 )
+      set( rhs_test feelpp_test_mumps_rhs_${mode}-np-2 )
+      add_test( NAME ${rhs_test}
+        COMMAND ${CMAKE_COMMAND} -E env --unset=PETSC_OPTIONS
+                ${MPIEXEC} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+                $<TARGET_FILE:feelpp_test_mumps> --run_test=mumpssuite/feelpp_rhs_mode
+                --log_level=all -- ${MPIEXEC_POSTFLAGS}
+                --pc-factor-mumps.icntl-20=${mode} --directory=testsuite/${rhs_test} --rm )
+      set_tests_properties( ${rhs_test} PROPERTIES
+        LABELS "testalg;testsuite;testsuite-feelpp" PROCESSORS 2
+        TIMEOUT ${FEELPP_DEFAULT_TEST_TIMEOUT}
+        SKIP_REGULAR_EXPRESSION "Skipping MUMPS RHS modes" )
+      feelpp_append_solver_runtime_env( ${rhs_test} )
+    endforeach()
+  endif()
 
   foreach(TEST vector matrix matvec)
     feelpp_add_test( ${TEST} )

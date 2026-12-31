@@ -1,12 +1,21 @@
-/* -*- mode: c++; coding: utf-8; tab-width: 4; indent-tabs-mode: nil; c-basic-offset: 4; show-trailing-whitespace: t -*- */
+/*
+ * SPDX-FileContributor: Christophe Prud'homme <christophe.prudhomme@cemosis.fr>
+ *
+ * SPDX-FileCopyrightText: 2026 University of Strasbourg
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
 
 #define BOOST_TEST_MODULE mumps testsuite
+
+#include <optional>
 
 #include <feel/feelcore/testsuite.hpp>
 #include <feel/feelconfig.h>
 
 #if defined(FEELPP_HAS_PETSC_H)
 #include <petscksp.h>
+#include <feel/feelalg/preconditionerpetsc.hpp>
 #endif
 
 FEELPP_ENVIRONMENT_NO_OPTIONS
@@ -14,7 +23,7 @@ FEELPP_ENVIRONMENT_NO_OPTIONS
 namespace
 {
 
-#if defined(FEELPP_HAS_PETSC_H)
+#if defined(FEELPP_HAS_PETSC_H) && defined(PETSC_HAVE_MUMPS)
 void
 requirePetscSuccess( PetscErrorCode ierr, char const* where )
 {
@@ -25,15 +34,17 @@ requirePetscSuccess( PetscErrorCode ierr, char const* where )
         BOOST_FAIL( where << " failed with PETSc error " << ierr << ": " << ( text ? text : "unknown error" ) );
     }
 }
-#endif
 
-} // namespace
-
-BOOST_AUTO_TEST_SUITE( mumpssuite )
-
-BOOST_AUTO_TEST_CASE( distributed_lu_mumps_solve )
+bool hasPetscOption( char const* key, char const* prefix = nullptr )
 {
-#if defined(FEELPP_HAS_PETSC_H) && defined(PETSC_HAVE_MUMPS)
+    PetscBool present = PETSC_FALSE;
+    requirePetscSuccess( PetscOptionsHasName( nullptr, prefix, key, &present ),
+                         "PetscOptionsHasName" );
+    return present;
+}
+
+void solveWithMumps( std::optional<int> expectedRhs = {}, char const* prefix = nullptr )
+{
     MPI_Comm comm = PETSC_COMM_WORLD;
     int commSize = 1;
     MPI_Comm_size( comm, &commSize );
@@ -100,24 +111,20 @@ BOOST_AUTO_TEST_CASE( distributed_lu_mumps_solve )
 
     BOOST_TEST_CHECKPOINT( "configuring KSP/PC MUMPS LU" );
     requirePetscSuccess( KSPCreate( comm, &ksp ), "KSPCreate" );
+    if ( prefix )
+        requirePetscSuccess( KSPSetOptionsPrefix( ksp, prefix ), "KSPSetOptionsPrefix" );
     requirePetscSuccess( KSPSetOperators( ksp, A, A ), "KSPSetOperators" );
     requirePetscSuccess( KSPSetType( ksp, KSPPREONLY ), "KSPSetType" );
     requirePetscSuccess( KSPGetPC( ksp, &pc ), "KSPGetPC" );
     requirePetscSuccess( PCSetType( pc, PCLU ), "PCSetType" );
     requirePetscSuccess( PCFactorSetMatSolverType( pc, MATSOLVERMUMPS ), "PCFactorSetMatSolverType" );
 
-    // Keep MUMPS failures as PETSc errors when possible, instead of aborting MPI.
-    PetscBool hasMumpsIcntl21 = PETSC_FALSE;
-    requirePetscSuccess( PetscOptionsHasName( nullptr, nullptr, "-mat_mumps_icntl_21", &hasMumpsIcntl21 ), "PetscOptionsHasName(-mat_mumps_icntl_21)" );
-    if ( !hasMumpsIcntl21 )
-        requirePetscSuccess( PetscOptionsSetValue( nullptr, "-mat_mumps_icntl_21", "0" ), "PetscOptionsSetValue(-mat_mumps_icntl_21)" );
-#if defined( MACOSX ) || defined( __APPLE__ )
-    PetscBool hasMumpsIcntl20 = PETSC_FALSE;
-    requirePetscSuccess( PetscOptionsHasName( nullptr, nullptr, "-mat_mumps_icntl_20", &hasMumpsIcntl20 ), "PetscOptionsHasName(-mat_mumps_icntl_20)" );
-    if ( !hasMumpsIcntl20 )
-        requirePetscSuccess( PetscOptionsSetValue( nullptr, "-mat_mumps_icntl_20", "0" ), "PetscOptionsSetValue(-mat_mumps_icntl_20)" );
-#endif
     requirePetscSuccess( KSPSetFromOptions( ksp ), "KSPSetFromOptions" );
+    if ( expectedRhs )
+    {
+        BOOST_REQUIRE( !hasPetscOption( "-mat_mumps_icntl_20", prefix ) );
+        Feel::ConfigurePCLU lu( pc, nullptr, Feel::Environment::worldCommPtr(), "", "", {} );
+    }
 
     BOOST_TEST_CHECKPOINT( "setting up MUMPS LU factorization" );
     requirePetscSuccess( KSPSetUp( ksp ), "KSPSetUp" );
@@ -125,6 +132,16 @@ BOOST_AUTO_TEST_CASE( distributed_lu_mumps_solve )
     BOOST_TEST_CHECKPOINT( "solving with MUMPS LU factorization" );
     PetscErrorCode solveErr = KSPSolve( ksp, rhs, sol );
     requirePetscSuccess( solveErr, "KSPSolve" );
+
+    if ( expectedRhs )
+    {
+        Mat factor = nullptr;
+        PetscInt actualRhs = -1;
+        requirePetscSuccess( PCFactorGetMatrix( pc, &factor ), "PCFactorGetMatrix" );
+        requirePetscSuccess( MatMumpsGetIcntl( factor, 20, &actualRhs ), "MatMumpsGetIcntl" );
+        BOOST_CHECK_EQUAL( actualRhs, *expectedRhs );
+        BOOST_CHECK( !hasPetscOption( "-mat_mumps_icntl_20", prefix ) );
+    }
 
     BOOST_TEST_CHECKPOINT( "checking MUMPS solve result" );
     KSPConvergedReason reason = KSP_CONVERGED_ITERATING;
@@ -142,8 +159,48 @@ BOOST_AUTO_TEST_CASE( distributed_lu_mumps_solve )
     requirePetscSuccess( VecDestroy( &exact ), "VecDestroy(exact)" );
     requirePetscSuccess( MatDestroy( &A ), "MatDestroy" );
     requirePetscSuccess( PetscPopErrorHandler(), "PetscPopErrorHandler" );
+}
+#endif
+
+} // namespace
+
+BOOST_AUTO_TEST_SUITE( mumpssuite )
+
+BOOST_AUTO_TEST_CASE( distributed_lu_mumps_solve )
+{
+#if defined(FEELPP_HAS_PETSC_H) && defined(PETSC_HAVE_MUMPS)
+    // Keep the original PETSc reproducer's defaults out of the Feel++ option tests.
+    if ( !hasPetscOption( "-mat_mumps_icntl_21" ) )
+        requirePetscSuccess( PetscOptionsSetValue( nullptr, "-mat_mumps_icntl_21", "0" ),
+                             "PetscOptionsSetValue(-mat_mumps_icntl_21)" );
+#if defined( MACOSX ) || defined( __APPLE__ )
+    if ( !hasPetscOption( "-mat_mumps_icntl_20" ) )
+        requirePetscSuccess( PetscOptionsSetValue( nullptr, "-mat_mumps_icntl_20", "0" ),
+                             "PetscOptionsSetValue(-mat_mumps_icntl_20)" );
+#endif
+    solveWithMumps();
 #else
     BOOST_TEST_MESSAGE( "PETSc/MUMPS support is not available; skipping MUMPS reproducer" );
+#endif
+}
+
+//! @test On two ranks the dense RHS mode must survive the solve with either factor prefix.
+//! The infinity error for the unit solution must stay below 1e-10 in both runs.
+BOOST_AUTO_TEST_CASE( feelpp_rhs_mode, *boost::unit_test::disabled() )
+{
+#if !defined(FEELPP_HAS_PETSC_H) || !defined(PETSC_HAVE_MUMPS) || !defined(PETSC_PKG_MUMPS_VERSION_GE)
+    BOOST_TEST_MESSAGE( "Skipping MUMPS RHS modes (PETSc/MUMPS support unavailable)" );
+#elif !PETSC_VERSION_GE( 3, 14, 0 ) || !PETSC_PKG_MUMPS_VERSION_GE( 5, 3, 0 )
+    BOOST_TEST_MESSAGE( "Skipping MUMPS RHS modes (requires PETSc >= 3.14 and MUMPS >= 5.3)" );
+#else
+    BOOST_REQUIRE_EQUAL( Feel::Environment::worldComm().globalSize(), 2 );
+    auto const& option = Feel::Environment::vm()["pc-factor-mumps.icntl-20"];
+    BOOST_REQUIRE( !option.empty() && !option.defaulted() );
+    int const mode = option.as<int>();
+    BOOST_REQUIRE( mode == 0 || mode == 10 );
+
+    solveWithMumps( mode );
+    solveWithMumps( mode, "rhs_" );
 #endif
 }
 
